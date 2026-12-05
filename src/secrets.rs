@@ -235,6 +235,22 @@ impl Vault {
         Ok(())
     }
 
+    /// Nach einer Änderung der Datei von außen (Synchronisation) neu einlesen.
+    /// Gelingt das mit dem bekannten Masterpasswort nicht, wird gesperrt.
+    pub fn reload(&mut self) {
+        if let Some(pw) = self.password.clone() {
+            if self.unlock(&pw).is_err() {
+                self.lock();
+            }
+        }
+    }
+
+    pub fn entry_ids(&self) -> Option<Vec<String>> {
+        let mut v: Vec<String> = self.entries.as_ref()?.keys().cloned().collect();
+        v.sort();
+        Some(v)
+    }
+
     pub fn lock(&mut self) {
         self.entries = None;
         self.password = None;

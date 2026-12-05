@@ -25,6 +25,39 @@ farbigen Symbolkacheln, Fenstertabs, schlanke Linien-Symbole.
 Der SFTP-Dateibereich neben dem SSH-Terminal wird unter *Einstellungen › Verbindungen*
 als Standard ein- und ausgeschaltet; je Verbindung lässt sich im Bearbeiten-Dialog „Immer öffnen“ oder „Nie öffnen“ festlegen (Feld `sftpPanel`). Änderungen wirken sofort auch auf offene SSH-Tabs.
 
+## Passworttresor
+
+Der Schlüssel-Button in der Kopfleiste (oder **Strg+Umschalt+P**, Menü › *Passworttresor*)
+öffnet die Tresorverwaltung: alle Verbindungen mit gespeichertem Passwort bzw. SSH-Schlüssel,
+Suche, Passwort anzeigen (30 s), kopieren (Zwischenablage wird nach 45 s geleert), ändern,
+hinterlegen und entfernen, dazu Einträge gelöschter Verbindungen aufräumen. Ist der eigene
+Tresor gesperrt, wird zuerst das Masterpasswort abgefragt. Mit dem System-Schlüsselbund
+funktioniert die Verwaltung ebenso; der Dialog bietet dann an, den eigenen Tresor einzurichten.
+
+## Synchronisation zwischen Rechnern
+
+Unter *Einstellungen › Synchronisation* wird eine **Sync-Datei** (`.vmsync`) festgelegt, z. B.
+in einem Nextcloud-, Dropbox-, OneDrive- oder Syncthing-Ordner:
+
+1. Erster Rechner: *Neue Sync-Datei anlegen …* – der aktuelle Stand wird hineingeschrieben.
+2. Weitere Rechner (Linux, Windows, macOS): *Vorhandene Sync-Datei laden …* – der bisherige
+   lokale Stand wird vorher unter `sync-konflikte/` im Konfigurationsordner gesichert.
+
+Danach wird die Datei **beim Start geladen** und **bei jeder Änderung automatisch
+gespeichert** (Abgleich alle 3 Sekunden und beim Beenden). Änderungen anderer Rechner
+erscheinen im laufenden Programm nach wenigen Sekunden. Ändern zwei Rechner gleichzeitig,
+gewinnt die Sync-Datei; der lokale Stand landet als Kopie in `sync-konflikte/`.
+
+Synchronisiert werden Verbindungen und Ordner, der eigene Tresor (weiterhin mit dem
+Masterpasswort verschlüsselt), Themes, eigene Symbole und gemeinsame Einstellungen.
+Rechnerspezifisch bleiben Terminal-Schriftart, guacd-Adresse, SSH-Agent, Breite der
+Seitenleiste und RDP/VNC-Startwerte. Passwörter im System-Schlüsselbund werden **nicht**
+synchronisiert – dafür den eigenen Tresor verwenden.
+
+Die Sync-Datei lässt sich auch beim Start übergeben:
+`verbindungsmanager --sync /pfad/verbindungsmanager.vmsync` (oder einfach den Pfad einer
+`.vmsync`-Datei als Argument); sie wird dann für die folgenden Starts gemerkt.
+
 ## Bauen
 
 Voraussetzungen: Rust (https://rustup.rs) und die Tauri-Systempakete

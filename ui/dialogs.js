@@ -146,10 +146,12 @@ async function withUnlock(fn) {
 }
 function updateVaultButton() {
   const b = $('#vault-btn');
-  b.classList.toggle('hidden', S.vault.backend !== 'vault');
-  clear(b).append(ico(S.vault.unlocked ? 'unlock' : 'lock'));
-  b.title = S.vault.unlocked ? `Tresor entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''} – klicken zum Sperren`
-                             : 'Tresor gesperrt – klicken zum Entsperren';
+  const own = S.vault.backend === 'vault';
+  b.classList.remove('hidden');
+  clear(b).append(ico(!own ? 'key' : S.vault.unlocked ? 'unlock' : 'lock'));
+  b.title = !own ? 'Passworttresor öffnen (Strg+Umschalt+P)'
+    : S.vault.unlocked ? `Passworttresor öffnen – entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''} (Strg+Umschalt+P)`
+                       : 'Passworttresor öffnen – gesperrt (Strg+Umschalt+P)';
   document.dispatchEvent(new CustomEvent('vaultchange'));
 }
 listen('vault-changed', e => { S.vault = e.payload; updateVaultButton(); toast('Tresor automatisch gesperrt'); });
@@ -438,7 +440,7 @@ function shortcutsDialog() {
   const rowsK = [['Strg+Umschalt+N', 'Neue SSH-Verbindung'], ['Strg+Umschalt+R', 'Neue RDP-Verbindung'], ['Strg+Enter', 'Verbinden'],
     ['F2', 'Bearbeiten (Seitenleiste)'], ['Entf', 'Löschen (Seitenleiste)'], ['Strg+Umschalt+W', 'Tab schließen'],
     ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+Umschalt+C/V', 'Im Terminal kopieren/einfügen'],
-    ['Strg+Umschalt+B', 'In mehreren SSH-Tabs gleichzeitig schreiben'], ['Strg+,', 'Einstellungen'],
+    ['Strg+Umschalt+B', 'In mehreren SSH-Tabs gleichzeitig schreiben'], ['Strg+Umschalt+P', 'Passworttresor öffnen'], ['Strg+,', 'Einstellungen'],
     ['F9', 'Seitenleiste ein/aus'], ['Strg+Alt+Enter / F11', 'Vollbild für RDP/VNC im Tab'],
     ['Linker Fensterrand', 'Leiste einblenden (bei automatischem Ausblenden)']];
   openModal({title: 'Tastenkürzel', cls: 'mid', body: h('table', {class: 'kbd-table'}, ...rowsK.map(([k, v]) => h('tr', {}, h('td', {}, h('b', {}, k)), h('td', {}, v))))});

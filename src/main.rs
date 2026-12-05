@@ -9,6 +9,7 @@ mod secrets;
 mod sftp;
 mod ssh;
 mod store;
+mod sync;
 mod web;
 
 use serde_json::{Value, json};
@@ -30,6 +31,7 @@ pub struct AppState {
     pub guac: Mutex<HashMap<String, mpsc::UnboundedSender<String>>>,
     pub ext: Mutex<HashMap<String, u32>>,
     pub pending: Pending,
+    pub sync: Mutex<sync::Sync>,
 }
 
 /// Rückfrage an die Oberfläche (Host-Key, Passwort …) und auf die Antwort warten.
@@ -73,6 +75,7 @@ async fn load_state(state: State<'_, AppState>) -> R<Value> {
         "bitwarden": ssh::bitwarden_socket().is_some(),
         "teamviewer": external::find_teamviewer().is_some(),
         "version": env!("CARGO_PKG_VERSION"),
+        "sync": state.sync.lock().unwrap().status(),
     }))
 }
 
@@ -89,6 +92,12 @@ fn save_data(data: Value) -> R<()> {
 
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>, settings: Value) -> R<()> {
+    // Der Pfad der Sync-Datei wird nur vom Programmkern verwaltet
+    let mut settings = settings;
+    match state.sync.lock().unwrap().path.as_ref() {
+        Some(p) => settings["syncFile"] = json!(p),
+        None => { settings.as_object_mut().map(|o| o.remove("syncFile")); }
+    }
     if let Some(m) = settings.get("vaultAutoLock").and_then(|v| v.as_u64()) {
         state.secrets.vault.lock().unwrap().auto_lock_min = m;
     }
@@ -161,6 +170,14 @@ fn vault_status_of(state: &AppState) -> Value {
 #[tauri::command]
 fn vault_status(state: State<'_, AppState>) -> Value {
     vault_status_of(&state)
+}
+
+/// Schlüssel der Einträge im Tresor (ohne Werte) – für die Tresorverwaltung.
+#[tauri::command]
+fn vault_entries(state: State<'_, AppState>) -> R<Vec<String>> {
+    let mut v = state.secrets.vault.lock().unwrap();
+    v.touch();
+    v.entry_ids().ok_or_else(|| secrets::LOCKED.to_string())
 }
 
 #[tauri::command]
@@ -266,6 +283,86 @@ async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, p
         *state.secrets.backend.lock().unwrap() = "keyring".into();
         Ok(moved.len())
     }
+}
+
+// --------------------------------------------------------------------------
+// Synchronisation
+// --------------------------------------------------------------------------
+
+/// Nach dem Übernehmen einer fremden Änderung: Einstellungen und Tresor im Speicher
+/// auffrischen und die Oberfläche informieren.
+fn after_pull(app: &tauri::AppHandle, state: &AppState, conflict: Option<PathBuf>) {
+    let settings = store::load_settings();
+    {
+        let mut v = state.secrets.vault.lock().unwrap();
+        v.auto_lock_min = settings.get("vaultAutoLock").and_then(|x| x.as_u64()).unwrap_or(15);
+        v.reload();
+        if settings.get("secretStore").and_then(|x| x.as_str()) == Some("vault") && v.exists() {
+            *state.secrets.backend.lock().unwrap() = "vault".into();
+        }
+    }
+    *state.settings.lock().unwrap() = settings;
+    let _ = app.emit_to(EventTarget::webview("ui"), "sync-pulled", json!({"conflict": conflict}));
+}
+
+#[tauri::command]
+fn sync_status(state: State<'_, AppState>) -> Value {
+    state.sync.lock().unwrap().status()
+}
+
+/// Sync-Datei festlegen. mode: "open" (vorhandene Datei übernehmen), "create" (neue Datei
+/// mit dem aktuellen Stand) oder "off" (Synchronisation beenden, lokale Daten bleiben).
+#[tauri::command]
+fn sync_set(app: tauri::AppHandle, state: State<'_, AppState>, path: Option<PathBuf>, mode: String) -> R<Value> {
+    let mut conflict = None;
+    {
+        let mut s = state.sync.lock().unwrap();
+        match (mode.as_str(), path) {
+            ("open", Some(p)) => conflict = s.adopt(p)?,
+            ("create", Some(p)) => s.create(p)?,
+            ("off", _) => s.set_path(None),
+            _ => return Err("Ungültiger Aufruf.".into()),
+        }
+        let mut settings = store::load_settings();
+        match &s.path {
+            Some(p) => settings["syncFile"] = json!(p),
+            None => { settings.as_object_mut().map(|o| o.remove("syncFile")); }
+        }
+        store::save_settings(&settings)?;
+    }
+    if mode == "open" {
+        after_pull(&app, &state, conflict.clone());
+    } else {
+        *state.settings.lock().unwrap() = store::load_settings();
+    }
+    Ok(json!({"status": state.sync.lock().unwrap().status(), "conflict": conflict}))
+}
+
+/// Ein Abgleich (Hintergrundschleife, Programmende, „Jetzt abgleichen“).
+fn sync_tick(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let r = state.sync.lock().unwrap().tick();
+    match r {
+        Ok(sync::Outcome::Pulled { conflict }) => after_pull(app, &state, conflict),
+        Ok(_) => {}
+        Err(e) => eprintln!("Synchronisation: {e}"),
+    }
+}
+
+#[tauri::command]
+fn sync_now(app: tauri::AppHandle) -> Value {
+    sync_tick(&app);
+    app.state::<AppState>().sync.lock().unwrap().status()
+}
+
+/// Sync-Datei von der Befehlszeile: `verbindungsmanager --sync <datei>` oder
+/// `verbindungsmanager <datei.vmsync>` (z. B. per Doppelklick/„Öffnen mit“).
+fn sync_arg() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args.iter().position(|a| a == "--sync") {
+        return args.get(i + 1).map(PathBuf::from);
+    }
+    args.iter().find(|a| a.to_lowercase().ends_with(".vmsync")).map(PathBuf::from)
 }
 
 // --------------------------------------------------------------------------
@@ -628,8 +725,25 @@ fn web_trust(app: tauri::AppHandle, tab: String, pem: String, host: String, uri:
 static ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
-    // Startwerte wie gewünscht: RDP/VNC im Tab, kein Vollbild
+    // Sync-Datei beim Start laden (aus den Einstellungen oder von der Befehlszeile)
     let mut settings = store::load_settings();
+    let sync_path = sync_arg()
+        .map(|p| std::path::absolute(&p).unwrap_or(p))
+        .or_else(|| settings.get("syncFile").and_then(|v| v.as_str()).map(PathBuf::from));
+    let mut sync = sync::Sync::new(sync_path);
+    let mut start_conflict = None;
+    match sync.tick() {
+        Ok(sync::Outcome::Pulled { conflict }) => start_conflict = conflict,
+        Ok(_) => {}
+        Err(e) => eprintln!("Synchronisation beim Start: {e}"),
+    }
+    settings = store::load_settings();
+    match &sync.path {
+        Some(p) => settings["syncFile"] = json!(p),
+        None => { settings.as_object_mut().map(|o| o.remove("syncFile")); }
+    }
+
+    // Startwerte wie gewünscht: RDP/VNC im Tab, kein Vollbild
     settings["rdpEmbedded"] = json!(true);
     settings["vncEmbedded"] = json!(true);
     settings["rdpFullscreen"] = json!(false);
@@ -657,6 +771,7 @@ fn main() {
             guac: Mutex::new(HashMap::new()),
             ext: Mutex::new(HashMap::new()),
             pending: Arc::new(Mutex::new(HashMap::new())),
+            sync: Mutex::new(sync),
         })
         .setup(|app| {
             let mut wb = tauri::window::WindowBuilder::new(app, "main")
@@ -689,6 +804,19 @@ fn main() {
             let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
             win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
                           LogicalPosition::new(0.0, 0.0), size)?;
+            // Synchronisation: alle 3 Sekunden abgleichen
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(c) = start_conflict {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let _ = handle.emit_to(EventTarget::webview("ui"), "sync-pulled", json!({"conflict": c}));
+                }
+                loop {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let h = handle.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || sync_tick(&h)).await;
+                }
+            });
             // Tresor nach Leerlauf automatisch sperren
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -706,13 +834,19 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
             open_path, secret_has, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
-            vault_change_password, vault_export, vault_import, store_switch, export_config, export_json,
+            vault_change_password, vault_entries, sync_status, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
             import_file, answer, ssh_open, ssh_input, ssh_resize, ssh_close, sftp_open_shared, sftp_connect,
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
             web_reload, web_trust
         ])
-        .run(tauri::generate_context!())
-        .expect("Verbindungsmanager konnte nicht starten");
+        .build(tauri::generate_context!())
+        .expect("Verbindungsmanager konnte nicht starten")
+        .run(|app, ev| {
+            // Letzte Änderungen vor dem Beenden noch in die Sync-Datei schreiben
+            if let tauri::RunEvent::Exit = ev {
+                sync_tick(app);
+            }
+        });
 }

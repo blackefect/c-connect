@@ -329,3 +329,29 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .tp pre { margin: 0; padding: 8px; border-radius: 6px; font-size: 11px; overflow: hidden; flex: 1; }
 .kbd-table td { padding: 4px 12px 4px 0; }
 .bc-list label { padding: 4px 2px; }
+
+/* ---------- Passworttresor ---------- */
+.vault-manager .mbody { display: flex; flex-direction: column; min-height: 0; }
+.vm { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.vm-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--r-l);
+  background: color-mix(in srgb, var(--fg) 3%, var(--card)); box-shadow: inset 0 0 0 1px var(--border); }
+.vm-state { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 240px; }
+.vm-state > .i { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.vm-state .t { font-weight: 600; }
+.vm-state .s { font-size: 11px; color: var(--dim); overflow-wrap: anywhere; }
+.vm-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.vm-tools { display: flex; align-items: center; gap: 12px; }
+.vm-search { flex: 1; }
+.vm-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; cursor: pointer; }
+.vm-list { overflow: auto; max-height: 56vh; }
+.vm-row .ni { width: 22px; height: 22px; flex: none; }
+.vm-badges { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.vm-badge { font-size: 10px; padding: 1px 7px; border-radius: 9px; color: var(--dim); box-shadow: inset 0 0 0 1px var(--border); }
+.vm-badge.on { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.vm-secret code { display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 6px; font-size: 12px; user-select: all;
+  background: color-mix(in srgb, var(--fg) 7%, transparent); overflow-wrap: anywhere; }
+.vm-empty { padding: 24px; text-align: center; color: var(--dim); }
+.vm-warn { display: flex; gap: 10px; align-items: flex-start; margin: -8px 0 20px; padding: 10px 14px; border-radius: var(--r-l); font-size: 12px;
+  background: color-mix(in srgb, #e5a50a 14%, transparent); }
+.vm-warn > .i { width: 18px; height: 18px; flex: none; color: #c88800; }
+.vm-warn a { color: var(--accent); }

@@ -279,6 +279,8 @@ const App = {
   menu() {
     popupMenu($('#menu-btn'), [
       {label: 'Einstellungen', key: 'Strg+,', action: () => openPreferences()},
+      {label: 'Passworttresor', key: 'Strg+Umschalt+P', action: () => openVaultManager()},
+      {label: 'Synchronisation', action: () => openPreferences('sync')},
       '-',
       {label: 'Tastenkürzel', action: shortcutsDialog},
       {label: 'Über', action: aboutDialog},
@@ -350,6 +352,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); App.newConnection('ssh'); }
   else if (ctrl && e.shiftKey && e.code === 'KeyR') { e.preventDefault(); App.newConnection('rdp'); }
   else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); openVaultManager(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }
   else if (ctrl && e.code === 'Comma') { e.preventDefault(); openPreferences(); }
   else if (ctrl && k === 'PageDown') { e.preventDefault(); Tabs.step(1); }
@@ -367,7 +370,7 @@ document.addEventListener('keydown', e => {
 async function init() {
   const st = await invoke('load_state');
   Object.assign(S, {data: st.data, settings: st.settings || {}, customThemes: st.customThemes || {}, platform: st.platform,
-    rounded: !!st.rounded, configDir: st.configDir, vault: st.vault, bitwarden: st.bitwarden, teamviewer: st.teamviewer, version: st.version, iconNames: st.icons || []});
+    rounded: !!st.rounded, configDir: st.configDir, vault: st.vault, bitwarden: st.bitwarden, teamviewer: st.teamviewer, version: st.version, iconNames: st.icons || [], sync: st.sync || {}});
   // Einstellung der bisherigen Version übernehmen („Monospace 11“)
   if (S.settings.terminalFont && !S.settings.terminalFontFamily) {
     const m = S.settings.terminalFont.match(/^(.*?)\s+(\d+)$/);
@@ -389,10 +392,7 @@ async function init() {
   $('#sidebar-btn').onclick = () => App.toggleSidebar();
   $('#menu-btn').onclick = () => App.menu();
   $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
-  $('#vault-btn').onclick = async () => {
-    if (S.vault.unlocked) { S.vault = await invoke('vault_lock'); updateVaultButton(); toast('Tresor gesperrt', 2000); }
-    else unlockVault();
-  };
+  $('#vault-btn').onclick = () => openVaultManager();
   $('#immersive-exit').onclick = () => App.leaveImmersive();
   document.addEventListener('mousemove', e => {
     if (document.body.classList.contains('immersive')) $('#immersive-bar').classList.toggle('show', e.clientY < 8 || $('#immersive-bar').matches(':hover'));

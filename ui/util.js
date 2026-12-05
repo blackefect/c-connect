@@ -14,7 +14,7 @@ window.addEventListener('unhandledrejection', e => invoke('ui_log', {msg: 'Unbeh
 
 const S = {             // globaler Programmzustand
   data: null, settings: {}, customThemes: {}, icons: {}, iconNames: [], platform: 'linux',
-  configDir: '', vault: {}, bitwarden: false, teamviewer: false, version: '',
+  configDir: '', vault: {}, sync: {}, bitwarden: false, teamviewer: false, version: '',
   selected: null, expanded: new Set(),
 };
 

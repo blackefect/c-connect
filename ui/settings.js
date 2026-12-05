@@ -19,7 +19,7 @@ function fullTheme(t) {
 function setSetting(k, v) { S.settings[k] = v; saveSettings(); }
 
 function openPreferences(page = 'look', editTheme = null) {
-  const pages = [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'], ['data', 'Daten', 'archive']];
+  const pages = [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'], ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
   const nav = h('nav');
   const body = h('div', {class: 'page'});
   const root = h('div', {class: 'prefs'}, nav, body);
@@ -27,7 +27,7 @@ function openPreferences(page = 'look', editTheme = null) {
   function show(p) {
     current = p;
     clear(nav).append(...pages.map(([k, l, i]) => h('button', {class: k === p ? 'active' : '', onclick: () => show(k)}, ico(i), h('span', {}, l))));
-    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, data: pageData}[p]());
+    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
   }
   const m = openModal({title: 'Einstellungen', cls: 'wide', body: root});
   m.box.querySelector('.mbody').style.padding = '0';

@@ -1,0 +1,273 @@
+'use strict';
+// Passworttresor verwalten (Button in der Kopfleiste) und Synchronisation über eine Sync-Datei
+
+// ---------- Tresorverwaltung ----------
+let vaultManager = null;   // offener Dialog (nur einer gleichzeitig)
+
+function storeName() {
+  return S.platform === 'windows' ? 'Windows-Anmeldeinformationen' : S.platform === 'macos' ? 'macOS-Schlüsselbund' : 'GNOME-Schlüsselbund';
+}
+
+async function openVaultManager() {
+  if (vaultManager) return;
+  S.vault = await invoke('vault_status');
+  updateVaultButton();
+  const isVault = S.vault.backend === 'vault';
+  if (isVault && !S.vault.unlocked && !await unlockVault()) return;
+
+  const status = h('div', {class: 'vm-status'});
+  const search = h('input', {type: 'search', placeholder: 'Verbindungen durchsuchen …', class: 'vm-search'});
+  const onlyStored = h('input', {type: 'checkbox', checked: true});
+  const list = h('div', {class: 'vm-list'});
+  const body = h('div', {class: 'vm'},
+    status,
+    h('div', {class: 'vm-tools'}, search, h('label', {class: 'vm-check'}, onlyStored, 'Nur mit gespeicherten Daten')),
+    list);
+  let entries = [];       // [{conn, pw, key}]
+  let orphans = [];       // Tresoreinträge ohne Verbindung
+  const revealed = new Map();
+  const timers = [];
+
+  const m = openModal({title: 'Passworttresor', cls: 'wide vault-manager', body,
+    onClose: () => { vaultManager = null; timers.forEach(clearTimeout); document.removeEventListener('vaultchange', onVault); }});
+  vaultManager = m;
+  const onVault = () => { if (S.vault.backend === 'vault' && !S.vault.unlocked) m.close(); };
+  document.addEventListener('vaultchange', onVault);
+
+  function renderStatus() {
+    const v = S.vault;
+    const btn = (label, fn, kind = '') => h('button', {class: kind, onclick: fn}, label);
+    clear(status).append(
+      h('div', {class: 'vm-state'},
+        ico(isVault ? (v.unlocked ? 'unlock' : 'lock') : 'key'),
+        h('div', {},
+          h('div', {class: 't'}, isVault ? `Eigener Tresor · ${v.unlocked ? 'entsperrt' : 'gesperrt'}` : `Zugangsdaten im ${storeName()}`),
+          h('div', {class: 's'}, isVault
+            ? `${v.count ?? 0} Einträge · ${v.file}${S.sync && S.sync.active ? ' · wird synchronisiert' : ''}`
+            : 'Der eigene, verschlüsselte Tresor ist nicht aktiv. Nur er lässt sich über die Sync-Datei mit anderen Rechnern teilen.'))),
+      h('div', {class: 'vm-actions'},
+        isVault ? btn('Sperren', async () => { S.vault = await invoke('vault_lock'); updateVaultButton(); toast('Tresor gesperrt', 2000); }) : null,
+        isVault ? btn('Masterpasswort …', () => { m.close(); openPreferences('creds'); }) : null,
+        !isVault ? btn('Eigenen Tresor einrichten …', () => { m.close(); openPreferences('creds'); }, 'suggested') : null,
+        btn('Einstellungen …', () => { m.close(); openPreferences('creds'); })));
+  }
+
+  async function load() {
+    clear(list).append(h('div', {class: 'vm-empty'}, 'Lade …'));
+    try {
+      const conns = connections();
+      if (isVault) {
+        const ids = new Set(await withUnlock(() => invoke('vault_entries')));
+        entries = conns.map(c => ({conn: c, pw: ids.has(c.id), key: ids.has('key:' + c.id)}));
+        const known = new Set(conns.flatMap(c => [c.id, 'key:' + c.id]));
+        orphans = [...ids].filter(id => !known.has(id));
+      } else {
+        entries = await Promise.all(conns.map(async c => ({conn: c,
+          pw: await invoke('secret_has', {id: c.id}).catch(() => false),
+          key: await invoke('secret_has', {id: 'key:' + c.id}).catch(() => false)})));
+        orphans = [];
+      }
+      S.vault = await invoke('vault_status'); updateVaultButton();
+      renderStatus(); render();
+    } catch (e) {
+      clear(list).append(h('div', {class: 'vm-empty'}, 'Fehler: ' + e));
+    }
+  }
+
+  function pathOf(conn) {
+    const names = [];
+    (function find(folder, trail) {
+      for (const c of folder.children || []) {
+        if (c === conn) { names.push(...trail); return true; }
+        if (c.type === 'folder' && find(c, [...trail, c.name])) return true;
+      }
+      return false;
+    })(S.data, []);
+    return names.join(' › ');
+  }
+
+  function render() {
+    const q = search.value.trim().toLowerCase();
+    const shown = entries.filter(e => (!onlyStored.checked || e.pw || e.key) &&
+      (!q || [e.conn.name, e.conn.host, e.conn.user, pathOf(e.conn)].some(x => (x || '').toLowerCase().includes(q))));
+    clear(list);
+    if (!entries.length) { list.append(h('div', {class: 'vm-empty'}, 'Noch keine Verbindungen angelegt.')); return; }
+    if (!shown.length) list.append(h('div', {class: 'vm-empty'}, onlyStored.checked && !q
+      ? 'Für keine Verbindung sind Zugangsdaten gespeichert. Haken oben entfernen, um alle Verbindungen zu sehen.'
+      : 'Keine Treffer.'));
+    if (shown.length) list.append(h('div', {class: 'rows'}, ...shown.map(rowFor)));
+    if (orphans.length && !q) {
+      list.append(h('div', {class: 'group', style: {marginTop: '16px'}},
+        h('h3', {}, 'Einträge ohne Verbindung'),
+        h('p', {class: 'desc'}, 'Diese Einträge gehören zu gelöschten Verbindungen und werden nicht mehr gebraucht.'),
+        h('div', {class: 'rows'}, ...orphans.map(id => row(id.startsWith('key:') ? 'SSH-Schlüssel' : 'Passwort', id,
+          h('button', {class: 'icon', title: 'Entfernen', onclick: () => removeOrphan(id)}, ico('trash')))),
+          h('div', {class: 'row clickable', onclick: removeAllOrphans}, h('div', {class: 'label'}, h('div', {class: 't'}, 'Alle entfernen')), ico('trash')))));
+    }
+  }
+
+  function rowFor(e) {
+    const c = e.conn;
+    const where = pathOf(c);
+    const secretBox = h('div', {class: 'vm-secret'});
+    const shown = revealed.get(c.id);
+    if (shown !== undefined) secretBox.append(h('code', {}, shown || '(leer)'));
+    const pwLabel = e.key ? 'Passphrase' : c.type === 'teamviewer' ? 'Kennwort' : 'Passwort';
+    const badges = h('div', {class: 'vm-badges'},
+      e.pw ? h('span', {class: 'vm-badge on'}, pwLabel) : h('span', {class: 'vm-badge'}, `kein ${pwLabel}`),
+      e.key ? h('span', {class: 'vm-badge on'}, 'SSH-Schlüssel') : null);
+    const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
+    return h('div', {class: 'row vm-row'},
+      nodeIcon(c, accentColor()),
+      h('div', {class: 'label'},
+        h('div', {class: 't'}, c.name || '(ohne Namen)'),
+        h('div', {class: 's'}, describe(c) + (where ? ' · ' + where : '')),
+        badges, secretBox),
+      e.pw ? b('eye', shown !== undefined ? `${pwLabel} verbergen` : `${pwLabel} anzeigen`, () => reveal(e)) : null,
+      e.pw ? b('copy', `${pwLabel} kopieren (wird nach 45 s aus der Zwischenablage gelöscht)`, () => copy(e)) : null,
+      b('edit', e.pw ? `${pwLabel} ändern` : `${pwLabel} hinterlegen`, () => setPw(e, pwLabel)),
+      e.pw || e.key ? b('trash', 'Gespeicherte Zugangsdaten entfernen', () => removeEntry(e)) : null);
+  }
+
+  async function reveal(e) {
+    if (revealed.has(e.conn.id)) { revealed.delete(e.conn.id); render(); return; }
+    try {
+      revealed.set(e.conn.id, await withUnlock(() => invoke('secret_get', {id: e.conn.id})) || '');
+      render();
+      timers.push(setTimeout(() => { if (revealed.delete(e.conn.id)) render(); }, 30000));
+    } catch (err) { toast(String(err)); }
+  }
+  async function copy(e) {
+    try {
+      const pw = await withUnlock(() => invoke('secret_get', {id: e.conn.id}));
+      if (!pw) { toast('Kein Wert gespeichert'); return; }
+      await clip.writeText(pw);
+      toast('In die Zwischenablage kopiert – wird nach 45 Sekunden gelöscht', 3000);
+      setTimeout(async () => { try { if (await clip.readText() === pw) await clip.writeText(''); } catch {} }, 45000);
+    } catch (err) { toast(String(err)); }
+  }
+  async function setPw(e, label) {
+    const a = h('input', {type: 'password', placeholder: `Neues ${label}`});
+    const show = h('input', {type: 'checkbox', onchange: () => { a.type = show.checked ? 'text' : 'password'; }});
+    const ok = await new Promise(res => openModal({title: `${label} für „${e.conn.name}“`, alert: true, onClose: r => res(r),
+      body: h('div', {style: {display: 'grid', gap: '8px'}}, a, h('label', {class: 'vm-check'}, show, 'Eingabe anzeigen')),
+      buttons: [{label: 'Abbrechen', value: null}, {label: 'Speichern', kind: 'suggested', default: true, action: () => a.value === '' ? (toast('Bitte einen Wert eingeben'), false) : a.value}]}));
+    if (ok === null || ok === undefined) return;
+    try {
+      await withUnlock(() => invoke('secret_set', {id: e.conn.id, label: e.conn.name || '', value: ok}));
+      revealed.delete(e.conn.id);
+      toast(`${label} gespeichert`, 2000); load();
+    } catch (err) { alertBox('Speichern fehlgeschlagen', String(err)); }
+  }
+  async function removeEntry(e) {
+    const what = [e.pw && 'das Passwort', e.key && 'den SSH-Schlüssel'].filter(Boolean).join(' und ');
+    if (!await confirmBox(`Zugangsdaten von „${e.conn.name}“ entfernen?`, `Entfernt ${what} dieser Verbindung. Die Verbindung selbst bleibt erhalten.`, 'Entfernen', true)) return;
+    try {
+      if (e.pw) await withUnlock(() => invoke('secret_clear', {id: e.conn.id}));
+      if (e.key) await withUnlock(() => invoke('key_clear', {id: e.conn.id}));
+      revealed.delete(e.conn.id);
+      toast('Entfernt', 2000); load();
+    } catch (err) { alertBox('Entfernen fehlgeschlagen', String(err)); }
+  }
+  async function removeOrphan(id) {
+    try { await withUnlock(() => invoke('secret_clear', {id})); load(); } catch (err) { toast(String(err)); }
+  }
+  async function removeAllOrphans() {
+    if (!await confirmBox('Alle Einträge ohne Verbindung entfernen?', `${orphans.length} Einträge werden aus dem Tresor gelöscht.`, 'Entfernen', true)) return;
+    for (const id of orphans) { try { await withUnlock(() => invoke('secret_clear', {id})); } catch {} }
+    load();
+  }
+
+  search.addEventListener('input', render);
+  onlyStored.addEventListener('change', render);
+  renderStatus();
+  load();
+}
+
+// ---------- Synchronisation ----------
+// Stand nach einer Änderung von außen (anderer Rechner) neu laden und anzeigen.
+async function reloadFromBackend() {
+  const st = await invoke('load_state');
+  const selected = S.selected;
+  Object.assign(S, {data: st.data, settings: st.settings || {}, customThemes: st.customThemes || {}, vault: st.vault,
+    sync: st.sync, iconNames: st.icons || []});
+  for (const n of S.iconNames) if (!S.icons[n]) S.icons[n] = await invoke('icon_url', {name: n});
+  for (const c of S.data.children || []) if (c.type === 'folder') S.expanded.add(nodeKey(c));
+  S.selected = selected && findNode(selected) ? selected : null;
+  applyTheme(); App.applyLayout(); App.applyTermPrefs && App.applyTermPrefs();
+  renderTree(); updateOverview(); updateVaultButton();
+}
+
+listen('sync-pulled', async e => {
+  try { await reloadFromBackend(); } catch (err) { invoke('ui_log', {msg: 'Sync-Neuladen: ' + err}); }
+  const c = e.payload && e.payload.conflict;
+  if (c) alertBox('Gleichzeitige Änderungen', `Die Sync-Datei wurde auf einem anderen Rechner geändert, während hier ebenfalls etwas geändert wurde. ` +
+    `Der Stand aus der Sync-Datei wurde übernommen; der bisherige lokale Stand ist gesichert unter:\n${c}`);
+  else toast('Änderungen aus der Sync-Datei übernommen', 3000);
+});
+
+// Seite „Synchronisation“ in den Einstellungen
+function syncPage(rerender) {
+  const st = S.sync || {};
+  const wrap = h('div');
+  const fmt = t => t ? new Date(t).toLocaleString('de-DE') : '–';
+  const link = (t, s, icon, fn) => h('div', {class: 'row clickable', onclick: fn}, h('div', {class: 'label'}, h('div', {class: 't'}, t), s ? h('div', {class: 's'}, s) : null), ico(icon));
+  const filters = [{name: 'Sync-Datei (.vmsync)', extensions: ['vmsync']}];
+
+  async function apply(mode, path) {
+    try {
+      const r = await invoke('sync_set', {path, mode});
+      S.sync = r.status;
+      if (mode === 'open') {
+        await reloadFromBackend();
+        toast(r.conflict ? `Sync-Datei geladen. Der bisherige lokale Stand ist gesichert unter ${r.conflict}` : 'Sync-Datei geladen – Änderungen werden ab jetzt automatisch gespeichert', 6000);
+      } else if (mode === 'create') toast('Sync-Datei angelegt – Änderungen werden ab jetzt automatisch gespeichert', 5000);
+      else toast('Synchronisation beendet. Die Daten bleiben auf diesem Rechner erhalten.', 5000);
+      S.settings = (await invoke('load_state')).settings || S.settings;
+      rerender();
+    } catch (e) { alertBox('Synchronisation', String(e)); }
+  }
+  async function openExisting() {
+    const f = await dlg.open({multiple: false, filters});
+    if (!f) return;
+    if (!await confirmBox('Sync-Datei laden?', 'Verbindungen, gemeinsame Einstellungen, Themes, Symbole und der Tresor werden aus der Datei übernommen. ' +
+      'Der bisherige Stand auf diesem Rechner wird vorher als Sicherung im Konfigurationsordner abgelegt.', 'Laden')) return;
+    apply('open', f);
+  }
+  async function createNew() {
+    const f = await dlg.save({defaultPath: 'verbindungsmanager.vmsync', filters});
+    if (f) apply('create', f.toLowerCase().endsWith('.vmsync') ? f : f + '.vmsync');
+  }
+  async function syncNow() {
+    S.sync = await invoke('sync_now');
+    toast(S.sync.error ? 'Fehler: ' + S.sync.error : 'Abgeglichen', 3000);
+    rerender();
+  }
+
+  const rows = [];
+  if (st.active) {
+    rows.push(row('Sync-Datei', st.file),
+      row('Zuletzt abgeglichen', st.error ? `Fehler: ${st.error}` : fmt(st.lastSync), h('button', {onclick: syncNow}, 'Jetzt abgleichen')),
+      link('Andere Sync-Datei laden …', 'Vorhandene .vmsync-Datei eines anderen Rechners übernehmen', 'upload', openExisting),
+      link('Synchronisation beenden', 'Die Datei bleibt erhalten; dieser Rechner arbeitet wieder nur lokal', 'x', async () => {
+        if (await confirmBox('Synchronisation beenden?', 'Änderungen auf diesem Rechner werden nicht mehr in die Sync-Datei geschrieben.', 'Beenden')) apply('off', null);
+      }));
+  } else {
+    rows.push(
+      link('Neue Sync-Datei anlegen …', 'Am ersten Rechner: aktuellen Stand in eine Datei im Cloud-/Sync-Ordner schreiben', 'save', createNew),
+      link('Vorhandene Sync-Datei laden …', 'Auf weiteren Rechnern: dieselbe Datei auswählen', 'upload', openExisting));
+  }
+  const warn = st.active && S.vault.backend !== 'vault'
+    ? h('div', {class: 'vm-warn'}, ico('key'), h('div', {},
+        `Passwörter liegen zurzeit im ${storeName()} und werden deshalb nicht synchronisiert. `,
+        h('a', {href: '#', onclick: ev => { ev.preventDefault(); rerender('creds'); }}, 'Eigenen Tresor verwenden …')))
+    : null;
+  wrap.append(...[group('Synchronisation',
+    'Eine Datei (z. B. in Nextcloud, Dropbox, OneDrive oder Syncthing) hält mehrere Rechner – Linux, Windows und macOS – auf demselben Stand. ' +
+    'Sie wird beim Start geladen und bei jeder Änderung automatisch gespeichert; Änderungen anderer Rechner erscheinen nach wenigen Sekunden.',
+    ...rows), warn,
+    group('Was wird synchronisiert?', null,
+      row('Synchronisiert', 'Verbindungen und Ordner, eigener Tresor (bleibt mit dem Masterpasswort verschlüsselt), Themes, eigene Symbole, Theme-Auswahl, SFTP-Standard, Terminal-Schriftgröße und Verlauf'),
+      row('Nur auf diesem Rechner', 'Terminal-Schriftart, guacd-Adresse, SSH-Agent, Breite der Seitenleiste, RDP/VNC-Startwerte, Zugangsdaten im System-Schlüsselbund'))].filter(Boolean));
+  return wrap;
+}
