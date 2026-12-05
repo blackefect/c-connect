@@ -34,6 +34,26 @@ hinterlegen und entfernen, dazu Einträge gelöschter Verbindungen aufräumen. I
 Tresor gesperrt, wird zuerst das Masterpasswort abgefragt. Mit dem System-Schlüsselbund
 funktioniert die Verwaltung ebenso; der Dialog bietet dann an, den eigenen Tresor einzurichten.
 
+### Zugänge (Passwortmanager) und Vererbung
+
+Im Passworttresor lassen sich unter *Zugänge* eigene Anmeldedaten anlegen (Name, Benutzer,
+Domäne, Passwort, optional SSH-Schlüssel, Notiz). Ein Zugang wird ausgewählt
+
+* **in einer Verbindung** (*Bearbeiten › Anmeldung › Zugangsdaten*) – oder
+* **in einem Ordner** (*Zugangsdaten für enthaltene Verbindungen*): alle Verbindungen darunter,
+  die „Vom Ordner erben“ eingestellt haben (Standard), melden sich damit an – auch in
+  Unterordnern. Ein Unterordner kann „Keiner – Vererbung hier unterbrechen“ wählen, eine
+  Verbindung „Eigene Angaben (nicht erben)“.
+
+Ohne geerbten Zugang gelten wie bisher Benutzer und Passwort der Verbindung. Die Zugänge
+stehen in `connections.json` (Feld `credentials`, ohne Geheimnisse) und werden mit der
+Sync-Datei geteilt; Passwort und Schlüssel liegen unter `cred:<id>` im Speicher für Zugangsdaten.
+
+### Ende einer SSH-Verbindung
+
+Endet eine SSH-Sitzung (Abmeldung, Abbruch, Fehler), fragt der Tab nach: **Neu verbinden**
+(Enter) oder **Tab schließen** (Esc).
+
 ## Synchronisation zwischen Rechnern
 
 Unter *Einstellungen › Synchronisation* wird eine **Sync-Datei** (`.vmsync`) festgelegt, z. B.

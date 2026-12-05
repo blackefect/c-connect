@@ -165,7 +165,7 @@ function hostKeyDialog(ev) {
 }
 
 // ---------- Verbindungsdialog ----------
-function itemDialog(node, kind, parentColor, onSave) {
+function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   const editing = !!node;
   const isFolder = editing ? node.type === 'folder' : kind === 'folder';
   const d = editing ? JSON.parse(JSON.stringify(node)) :
@@ -187,6 +187,40 @@ function itemDialog(node, kind, parentColor, onSave) {
   const hostRow = row('Host oder IP', null, host), portRow = row('Port', null, port), userRow = row('Benutzer', null, user);
   const domainRow = row('Domäne (optional)', null, domain), pwRow = row('Passwort', null, pw);
   const credDesc = h('p', {class: 'desc'});
+
+  // --- Zugang aus dem Tresor (Passwortmanager) und Vererbung ---
+  const inh = editing ? inheritedCred(node) : inheritedCred(null, parentFolder || S.data);
+  const inhText = inh ? `„${inh.cred.name}“${inh.cred.user ? ' (' + inh.cred.user + ')' : ''} aus Ordner „${inh.from.name}“` : null;
+  const credSel = h('select');
+  let credValue = isFolder ? (d.cred || '') : (d.cred || 'inherit');
+  function fillCredSel() {
+    clear(credSel).append(...(isFolder
+      ? [['', `Vom übergeordneten Ordner übernehmen${inhText ? ': ' + inhText : ' (dort ist keiner festgelegt)'}`], ['none', 'Keiner – Vererbung hier unterbrechen']]
+      : [['inherit', inhText ? `Vom Ordner erben: ${inhText}` : 'Vom Ordner erben (keiner festgelegt → eigene Angaben unten)'], ['own', 'Eigene Angaben (nicht erben)']]
+    ).map(([v, l]) => h('option', {value: v}, l)));
+    if (credentials().length) credSel.append(h('optgroup', {label: 'Zugänge aus dem Tresor'},
+      ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`))));
+    if (credValue && !['', 'none', 'inherit', 'own'].includes(credValue) && !credById(credValue))
+      credSel.append(h('option', {value: credValue}, '(gelöschter Zugang)'));
+    credSel.append(h('option', {value: '__new'}, 'Neuen Zugang anlegen …'));
+    credSel.value = credValue;
+  }
+  credSel.addEventListener('change', async () => {
+    if (credSel.value === '__new') {
+      const c = await credentialDialog(null);
+      if (c) credValue = c.id;
+      fillCredSel();
+    } else credValue = credSel.value;
+    update();
+  });
+  fillCredSel();
+  const credInfo = row('Anmeldung über Zugang', ' ');
+  function currentCred() {   // wirksamer Zugang mit der Auswahl im Dialog
+    if (isFolder) return null;
+    if (credValue === 'own') return null;
+    if (credValue === 'inherit') return inh;
+    const c = credById(credValue); return c ? {cred: c, from: null} : null;
+  }
 
   // --- Dateibereich (SFTP) neben dem SSH-Terminal, je Verbindung ---
   const sftpSel = selectEl([['', 'Wie in den Einstellungen'], ['on', 'Immer öffnen'], ['off', 'Nie öffnen']], d.sftpPanel || '', () => {});
@@ -212,13 +246,13 @@ function itemDialog(node, kind, parentColor, onSave) {
     try { keyInfo = await withUnlock(() => invoke('key_info', {id: d.id})); } catch { keyInfo = {has: false}; }
     const s = keyStatus.querySelector('.s');
     s.textContent = keyInfo.has ? `${keyInfo.type || 'Schlüssel'}${keyInfo.encrypted ? ' (mit Passphrase)' : ''} · ${keyInfo.fingerprint || 'Fingerabdruck nach Eingabe der Passphrase'}` : 'Kein Schlüssel gespeichert';
-    clear(keyActions).append(
+    clear(keyActions).append(...[
       h('button', {onclick: genKey}, 'Neu erzeugen (Ed25519)'),
       h('button', {onclick: importKeyFile}, 'Aus Datei importieren …'),
       h('button', {onclick: pasteKey}, 'Einfügen …'),
       keyInfo.has && keyInfo.public ? h('button', {onclick: () => showPublic(keyInfo.public)}, 'Öffentlichen Schlüssel zeigen') : null,
       keyInfo.has ? h('button', {onclick: exportKey}, 'Speichern unter …') : null,
-      keyInfo.has ? h('button', {class: 'destructive', onclick: removeKey}, 'Entfernen') : null);
+      keyInfo.has ? h('button', {class: 'destructive', onclick: removeKey}, 'Entfernen') : null].filter(Boolean));
   }
   const label = () => name.value.trim() || host.value.trim() || 'Verbindung';
   async function genKey() {
@@ -294,12 +328,21 @@ function itemDialog(node, kind, parentColor, onSave) {
   function update() {
     if (isFolder) return;
     const k = typeSel.value, tv = k === 'teamviewer', web = k === 'web';
+    const cc = currentCred();
+    credInfo.classList.toggle('hidden', !cc);
+    if (cc) credInfo.querySelector('.s').textContent =
+      `${cc.cred.user ? 'Benutzer „' + cc.cred.user + '“' : 'Benutzer dieser Verbindung'}, Passwort${cc.cred.hasKey && ['ssh', 'sftp'].includes(k) ? ' und SSH-Schlüssel' : ''} aus dem Zugang` +
+      (cc.from ? ` – geerbt von Ordner „${cc.from.name}“` : '') + '. Ändern unter Passworttresor › Zugänge.';
+    const useCred = !!cc;
     hostRow.querySelector('.t').textContent = tv ? 'TeamViewer-ID' : web ? 'Adresse (z. B. https://192.168.1.10:8006)' : 'Host oder IP';
     portRow.classList.toggle('hidden', tv || web);
-    userRow.classList.toggle('hidden', tv);
+    userRow.classList.toggle('hidden', tv || (useCred && !!cc.cred.user));
+    pwRow.classList.toggle('hidden', useCred);
+    if (useCred) forgetRow.classList.add('hidden'); else if (hasPw) forgetRow.classList.remove('hidden');
+    credDesc.classList.toggle('hidden', useCred);
     userRow.querySelector('.t').textContent = k === 'vnc' ? 'Benutzer (meist leer)' : web ? 'Benutzer (wird beim Anmelden eingetragen, optional)' : 'Benutzer';
-    domainRow.classList.toggle('hidden', k !== 'rdp');
-    keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k));
+    domainRow.classList.toggle('hidden', k !== 'rdp' || (useCred && !!cc.cred.domain));
+    keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k) || (useCred && !!cc.cred.hasKey));
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
@@ -320,7 +363,10 @@ function itemDialog(node, kind, parentColor, onSave) {
   const body = h('div', {},
     group(null, null, row('Name', null, name), isFolder ? null : row('Protokoll', null, typeSel)),
     isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Verbindung'), h('div', {class: 'rows'}, hostRow, portRow)),
-    isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, userRow, domainRow, pwRow, forgetRow)),
+    isFolder ? group('Zugangsdaten für enthaltene Verbindungen',
+        'Verbindungen in diesem Ordner und in Unterordnern, die „Vom Ordner erben“ eingestellt haben, melden sich mit diesem Zugang an. Unterordner können die Vererbung unterbrechen.',
+        row('Zugang', null, credSel))
+      : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, row('Zugangsdaten', null, credSel), credInfo, userRow, domainRow, pwRow, forgetRow)),
     isFolder ? null : keysGroup,
     isFolder ? null : sftpGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
@@ -330,7 +376,7 @@ function itemDialog(node, kind, parentColor, onSave) {
   if (editing && !isFolder) {
     withUnlock(() => invoke('secret_has', {id: d.id})).then(has => {
       hasPw = has;
-      if (has) { credDesc.textContent = 'Ein Passwort ist gespeichert. Leer lassen, um es zu behalten.'; forgetRow.classList.remove('hidden'); }
+      if (has) { credDesc.textContent = 'Ein eigenes Passwort ist gespeichert. Leer lassen, um es zu behalten.'; if (!currentCred()) forgetRow.classList.remove('hidden'); }
     }).catch(() => {});
   }
   update(); renderLook();
@@ -342,7 +388,7 @@ function itemDialog(node, kind, parentColor, onSave) {
     name.classList.toggle('error', !nm && (isFolder || !hv));
     if (isFolder) {
       if (!nm) return false;
-      await onSave(Object.assign(d, {name: nm, icon: icon || undefined, color: color || undefined}), null, false);
+      await onSave(Object.assign(d, {name: nm, icon: icon || undefined, color: color || undefined, cred: credValue || undefined}), null, false);
       return;
     }
     const k = typeSel.value;
@@ -371,10 +417,11 @@ function itemDialog(node, kind, parentColor, onSave) {
       if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
     }
     if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
+    if (credValue && credValue !== 'inherit') result.cred = credValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel'].includes(key)) result[key] = v;
-    try { await onSave(result, pw.value, forget.checked); }
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred'].includes(key)) result[key] = v;
+    try { await onSave(result, currentCred() ? '' : pw.value, forget.checked && !currentCred()); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
   }}]});
 }
@@ -400,6 +447,9 @@ async function importConfig() {
     if (!res) return;
     const folder = {type: 'folder', name: 'Importiert', children: res.data.children || []};
     S.data.children.push(folder);
+    const have = new Set(credentials().map(c => c.id));
+    const newCreds = (res.data.credentials || []).filter(c => c && c.id && !have.has(c.id));
+    if (newCreds.length) S.data.credentials = [...credentials(), ...newCreds];
     S.expanded.add(nodeKey(folder));
     await saveData();
     S.customThemes = await invoke('custom_themes');

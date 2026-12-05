@@ -133,13 +133,14 @@ class SshTab extends Tab {
     this.refit();
   }
   async start() {
+    this.hideEndPrompt();
     this.term.reset(); this.refit();
     this.setLoading(true); this.setOffline(false);
     const ch = new Channel();
     ch.onmessage = ev => this.onEvent(ev);
     this.running = false; this.connecting = true;
     try {
-      await withUnlock(() => invoke('ssh_open', {tab: this.id, conn: this.conn, cols: this.term.cols, rows: this.term.rows, events: ch}));
+      await withUnlock(() => invoke('ssh_open', {tab: this.id, conn: effConn(this.conn), cols: this.term.cols, rows: this.term.rows, events: freshChannel(ch)}));
     } catch (e) { this.ended(String(e), true); }
   }
   async onEvent(ev) {
@@ -158,19 +159,42 @@ class SshTab extends Tab {
     }
   }
   ended(msg, error) {
+    if (this.disposed) return;
     this.running = false; this.connecting = false;
     this.setLoading(false); this.setOffline(true);
-    this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── Verbindung beendet. Enter drücken zum Neuverbinden. ──\x1b[0m\r\n`);
+    this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── Verbindung beendet ──\x1b[0m\r\n`);
+    this.showEndPrompt(msg, error);
     if (this.files) this.files.detach(error ? msg : 'Die Terminal-Sitzung ist beendet. Zum Neuverbinden im Terminal Enter drücken – die Dateien verbinden sich mit.');
     Broadcast.refresh();
   }
+  // Rückfrage nach dem Ende der Verbindung: neu verbinden oder Tab schließen
+  showEndPrompt(msg, error) {
+    this.hideEndPrompt();
+    const again = h('button', {class: 'suggested', onclick: () => this.start()}, 'Neu verbinden');
+    const close = h('button', {onclick: () => Tabs.close(this)}, 'Tab schließen');
+    this.endPrompt = h('div', {class: 'ssh-ended' + (error ? ' error' : '')},
+      h('div', {class: 'card'},
+        h('div', {class: 't'}, error ? 'Verbindung fehlgeschlagen' : 'Verbindung beendet'),
+        /^verbindung beendet\.?$/i.test((msg || '').trim()) ? null : h('div', {class: 's'}, msg),
+        h('div', {class: 'btns'}, close, again),
+        h('div', {class: 'k'}, 'Enter: neu verbinden · Esc: Tab schließen')));
+    this.termWrap.append(this.endPrompt);
+    if (Tabs.active === this) setTimeout(() => this.term.focus(), 20);
+  }
+  hideEndPrompt() { if (this.endPrompt) { this.endPrompt.remove(); this.endPrompt = null; } }
   send(data, fromUser) {
-    if (!this.running) { if (!this.connecting && (data === '\r' || data === '\n')) this.start(); return; }
+    if (!this.running) {
+      if (this.connecting) return;
+      if (data === '\r' || data === '\n') this.start();
+      else if (data === '\x1b' && this.endPrompt) Tabs.close(this);
+      return;
+    }
     invoke('ssh_input', {tab: this.id, data});
     if (fromUser) Broadcast.send(this, data);
   }
   activate() { setTimeout(() => { this.refit(); this.term.focus(); }, 20); }
   close() {
+    this.disposed = true;
     invoke('ssh_close', {tab: this.id});
     Broadcast.unregister(this);
     document.removeEventListener('themechange', this.onTheme);
@@ -237,7 +261,7 @@ class FilesPanel {
       if (ev.type === 'status') this.showMsg(ev.text);
     };
     try {
-      this.home = await withUnlock(() => invoke('sftp_connect', {tab: this.tab, conn: this.conn, events: ch}));
+      this.home = await withUnlock(() => invoke('sftp_connect', {tab: this.tab, conn: effConn(this.conn), events: freshChannel(ch)}));
       this.owner.setOffline(false); this.showBrowser(); this.navigate(this.home);
     } catch (e) {
       this.owner.setOffline(true);
@@ -417,8 +441,8 @@ class GuacTab extends Tab {
       else if (ev.type === 'error') { tunnel.closed(); this.fail(ev.message); }
     };
     const w = Math.max(320, this.box.clientWidth), hgt = Math.max(240, this.box.clientHeight);
-    withUnlock(() => invoke('guac_open', {tab: this.id, conn: this.conn, password: this.password || null, width: w, height: hgt,
-      dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: ch})).catch(e => this.fail(String(e)));
+    withUnlock(() => invoke('guac_open', {tab: this.id, conn: effConn(this.conn), password: this.password || null, width: w, height: hgt,
+      dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: freshChannel(ch)})).catch(e => this.fail(String(e)));
     this.box.focus();
   }
   scale() {
@@ -479,7 +503,7 @@ class ExtTab extends Tab {
     ch.onmessage = ev => this.onEvent(ev);
     this.running = true; this.setOffline(false);
     this.render('Starte …');
-    try { await withUnlock(() => invoke('ext_open', {tab: this.id, conn: this.conn, password: this.password || null, fullscreen: !!S.settings.rdpFullscreen, events: ch})); }
+    try { await withUnlock(() => invoke('ext_open', {tab: this.id, conn: effConn(this.conn), password: this.password || null, fullscreen: !!S.settings.rdpFullscreen, events: freshChannel(ch)})); }
     catch (e) { this.running = false; this.render(String(e)); }
   }
   async onEvent(ev) {
@@ -488,7 +512,7 @@ class ExtTab extends Tab {
       this.logEl.textContent += `$ ${ev.label}\n`;
       let note = tv ? 'TeamViewer wurde mit dieser ID gestartet – die Sitzung läuft im TeamViewer-Fenster.' : 'Die Sitzung läuft in einem eigenen Fenster.';
       if (tv) {
-        const pw = await withUnlock(() => invoke('secret_get', {id: this.conn.id})).catch(() => null);
+        const pw = await withUnlock(() => invoke('secret_get', {id: secretId(this.conn)})).catch(() => null);
         if (pw) {
           await clip.writeText(pw);
           this.pwNote = 'Das gespeicherte Passwort liegt 45 Sekunden in der Zwischenablage: im TeamViewer-Fenster mit Strg+V einfügen.';
@@ -532,7 +556,7 @@ class WebTab extends Tab {
   }
   async open() {
     this.setLoading(true);
-    try { await withUnlock(() => invoke('web_open', {tab: this.id, url: this.url, rect: this.rect(), conn: this.conn})); this.setOffline(false); }
+    try { await withUnlock(() => invoke('web_open', {tab: this.id, url: this.url, rect: this.rect(), conn: effConn(this.conn)})); this.setOffline(false); }
     catch (e) { this.opened = false; this.showStatus('Die Seite konnte nicht geöffnet werden:\n' + e, [{label: 'Erneut versuchen', kind: 'suggested', action: () => { this.hideStatus(); this.activate(); }}]); }
     this.setLoading(false);
     this.syncVisible();

@@ -231,6 +231,12 @@ async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, p
         ids.push((id.clone(), name.clone()));
         ids.push((ssh::key_name(&id), format!("SSH-Schlüssel: {name}")));
     }
+    for c in credentials_of(&data) {
+        let id = format!("cred:{}", str_of(&c, "id"));
+        let name = str_of(&c, "name").to_string();
+        ids.push((id.clone(), format!("Zugang: {name}")));
+        ids.push((ssh::key_name(&id), format!("SSH-Schlüssel (Zugang): {name}")));
+    }
     if to_vault {
         {
             let mut v = state.secrets.vault.lock().unwrap();
@@ -283,6 +289,12 @@ async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, p
         *state.secrets.backend.lock().unwrap() = "keyring".into();
         Ok(moved.len())
     }
+}
+
+/// Gespeicherte Zugänge (Credentials) des Passwortmanagers: liegen als Liste
+/// „credentials“ im Wurzelordner, die Geheimnisse unter „cred:<id>“.
+fn credentials_of(data: &Value) -> Vec<Value> {
+    data.get("credentials").and_then(|c| c.as_array()).cloned().unwrap_or_default()
 }
 
 // --------------------------------------------------------------------------
@@ -386,6 +398,14 @@ async fn export_config(state: State<'_, AppState>, path: PathBuf, data: Value, i
                 }
             }
         }
+        for c in credentials_of(&data) {
+            let id = format!("cred:{}", str_of(&c, "id"));
+            for k in [id.clone(), ssh::key_name(&id)] {
+                if let Some(v) = state.secrets.get(&k).await? {
+                    plain.insert(k, json!(v));
+                }
+            }
+        }
         Some(secrets::encrypt_secrets(&Value::Object(plain), &pw)?)
     } else {
         None
@@ -431,6 +451,16 @@ async fn import_file(state: State<'_, AppState>, path: PathBuf, password: Option
                 if let Some(val) = sp.get(&src).and_then(|x| x.as_str()) {
                     let label = names.get(&new).cloned().unwrap_or_default();
                     state.secrets.set(&dst, &label, val).await?;
+                    restored += 1;
+                }
+            }
+        }
+        // Credentials behalten ihre IDs
+        for c in credentials_of(&data) {
+            let id = format!("cred:{}", str_of(&c, "id"));
+            for k in [id.clone(), ssh::key_name(&id)] {
+                if let Some(val) = sp.get(&k).and_then(|x| x.as_str()) {
+                    state.secrets.set(&k, &format!("Zugang: {}", str_of(&c, "name")), val).await?;
                     restored += 1;
                 }
             }
@@ -626,7 +656,7 @@ async fn guac_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: Strin
                    events: Channel<guac::GuacEvent>) -> R<()> {
     let pw = match password {
         Some(p) => Some(p),
-        None => state.secrets.get(str_of(&conn, "id")).await?,
+        None => state.secrets.get(&ssh::secret_base(&conn)).await?,
     };
     tauri::async_runtime::spawn(guac::run(app, tab, conn, pw, width, height, dpi, events));
     Ok(())
@@ -649,7 +679,7 @@ async fn ext_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String
                   password: Option<String>, fullscreen: bool, events: Channel<external::ExtEvent>) -> R<()> {
     let pw = match password {
         Some(p) => Some(p),
-        None if str_of(&conn, "type") != "teamviewer" => state.secrets.get(str_of(&conn, "id")).await?,
+        None if str_of(&conn, "type") != "teamviewer" => state.secrets.get(&ssh::secret_base(&conn)).await?,
         None => None,
     };
     tauri::async_runtime::spawn(external::run(app, tab, conn, pw, fullscreen, events));
@@ -668,7 +698,7 @@ fn ext_stop(state: State<'_, AppState>, tab: String) {
 #[tauri::command]
 async fn web_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, url: String,
                   rect: (f64, f64, f64, f64), conn: Value) -> R<()> {
-    let password = state.secrets.get(str_of(&conn, "id")).await?;
+    let password = state.secrets.get(&ssh::secret_base(&conn)).await?;
     let pinned = conn.get("tlsCert").and_then(|v| v.as_str()).map(|s| s.to_string());
     let r = web::Rect { x: rect.0, y: rect.1, w: rect.2, h: rect.3 };
     let user = str_of(&conn, "user").to_string();

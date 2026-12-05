@@ -162,8 +162,8 @@ const App = {
     if (t === 'teamviewer') return Tabs.add(new ExtTab(conn, null));
     if (t === 'rdp' || t === 'vnc') {
       let pw = null;
-      try { if (!await withUnlock(() => invoke('secret_has', {id: conn.id}))) {
-        pw = await promptBox(`Passwort für ${conn.name}`, `${conn.user || 'Benutzer'} @ ${conn.host}`, {password: true, okLabel: 'Verbinden'});
+      try { if (!await withUnlock(() => invoke('secret_has', {id: secretId(conn)}))) {
+        pw = await promptBox(`Passwort für ${conn.name}`, `${effConn(conn).user || 'Benutzer'} @ ${conn.host}`, {password: true, okLabel: 'Verbinden'});
         if (pw === null) return;
       } } catch (e) { return toast(String(e)); }
       const embedded = t === 'rdp' ? S.settings.rdpEmbedded !== false : S.settings.vncEmbedded !== false;
@@ -182,7 +182,7 @@ const App = {
       if (pw && result.type !== 'folder') await withUnlock(() => invoke('secret_set', {id: result.id, label: result.name, value: pw}));
       await saveData();
       S.selected = nodeKey(result); renderTree(); updateOverview();
-    });
+    }, folder);
   },
   edit() {
     const f = S.selected && findNode(S.selected);
@@ -190,7 +190,7 @@ const App = {
     const parentColor = f.parent && f.parent !== S.data ? Tree.colorOf(f.parent) : null;
     itemDialog(f.node, null, parentColor, async (result, pw, forget) => {
       const parent = f.parent || S.data;
-      if (f.node.type === 'folder') { Object.assign(f.node, result); for (const k of ['icon', 'color']) if (!result[k]) delete f.node[k]; }
+      if (f.node.type === 'folder') { Object.assign(f.node, result); for (const k of ['icon', 'color', 'cred']) if (!result[k]) delete f.node[k]; }
       else {
         parent.children[parent.children.indexOf(f.node)] = result;
         if (forget) await withUnlock(() => invoke('secret_clear', {id: result.id}));
@@ -204,7 +204,7 @@ const App = {
       await saveData();
       S.selected = nodeKey(f.node.type === 'folder' ? f.node : result);
       renderTree(); updateOverview();
-    });
+    }, f.parent || S.data);
   },
   async duplicate() {
     const f = S.selected && findNode(S.selected);

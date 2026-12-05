@@ -5,6 +5,9 @@ const TAURI = window.__TAURI__;
 const invoke = (cmd, args) => TAURI.core.invoke(cmd, args);
 const Channel = TAURI.core.Channel;
 const listen = (ev, cb) => TAURI.event.listen(ev, cb);
+// Neuer Kanal mit demselben Empfänger. Wichtig bei Wiederholungen (z. B. nach dem
+// Entsperren des Tresors): ein Kanal ist nach dem ersten Aufruf verbraucht.
+function freshChannel(ch) { const c = new Channel(); c.onmessage = ch.onmessage; return c; }
 const dlg = TAURI.dialog;
 const clip = TAURI.clipboardManager;
 
@@ -213,6 +216,55 @@ function sameWebHost(a, b) {
   try { const x = new URL(a), y = new URL(b); return x.hostname === y.hostname && x.port === y.port; }
   catch { return false; }
 }
+// ---------- Zugänge (Credentials) und Vererbung ----------
+// Zugänge stehen in S.data.credentials ({id, name, user, domain, note, hasKey}),
+// Passwort/Schlüssel im Speicher für Zugangsdaten unter „cred:<id>“ bzw. „key:cred:<id>“.
+// Ordner: cred = undefined (vom übergeordneten Ordner übernehmen) | 'none' (Vererbung unterbrechen) | <id>.
+// Verbindung: cred = undefined/'inherit' (vom Ordner erben, sonst eigene Angaben) | 'own' | <id>.
+function credentials() { return (S.data && S.data.credentials) || []; }
+function credById(id) { return credentials().find(c => c.id === id) || null; }
+function ancestors(target) {   // Ordner oberhalb, nächster zuerst (ohne Wurzel)
+  let found = null;
+  (function rec(folder, trail) {
+    for (const c of folder.children || []) {
+      if (c === target || (target.id && c.type !== 'folder' && c.id === target.id)) { found = trail; return true; }
+      if (c.type === 'folder' && rec(c, [c, ...trail])) return true;
+    }
+    return false;
+  })(S.data, []);
+  return found || [];
+}
+function credFromFolders(folders) {
+  for (const f of folders) {
+    if (f.cred === 'none') return null;
+    if (f.cred) { const c = credById(f.cred); return c ? {cred: c, from: f} : null; }
+  }
+  return null;
+}
+function inheritedCred(node, parent) { return credFromFolders(parent ? (parent === S.data ? [] : [parent, ...ancestors(parent)]) : ancestors(node)); }
+function effectiveCred(conn) {
+  if (!conn || conn.type === 'folder' || conn.cred === 'own') return null;
+  if (conn.cred && conn.cred !== 'inherit') { const c = credById(conn.cred); return c ? {cred: c, from: null} : null; }
+  return inheritedCred(conn);
+}
+// Verbindung mit den Angaben des wirksamen Zugangs (für den Programmkern)
+function effConn(conn) {
+  const cur = (conn.id && findNode(conn.id) || {}).node || conn;
+  const e = effectiveCred(cur);
+  if (!e) return conn;
+  const out = Object.assign({}, conn, {credRef: e.cred.id});
+  if (e.cred.user) out.user = e.cred.user;
+  if (e.cred.domain) out.domain = e.cred.domain;
+  if (e.cred.hasKey && ['ssh', 'sftp'].includes(conn.type)) out.keyMode = 'embedded';
+  return out;
+}
+function secretId(conn) { const e = effConn(conn); return e.credRef ? 'cred:' + e.credRef : conn.id; }
+function credUsers(id) {   // Ordner und Verbindungen, die diesen Zugang direkt gewählt haben
+  const out = [];
+  walk(S.data, c => { if (c.cred === id) out.push(c); });
+  return out;
+}
+
 function uid() { return crypto.randomUUID().replace(/-/g, ''); }
 async function saveData() {
   try { await invoke('save_data', {data: S.data}); }

@@ -245,10 +245,19 @@ pub struct Creds {
 }
 
 /// Holt Passwort und eingebetteten Schlüssel. Err("VAULT_LOCKED"), wenn der Tresor gesperrt ist.
+/// Unter welcher Kennung Passwort und Schlüssel einer Verbindung liegen: bei einem
+/// gewählten oder geerbten Credential aus dem Tresor „cred:<id>“, sonst die Verbindungs-ID.
+pub fn secret_base(conn: &Value) -> String {
+    match conn.get("credRef").and_then(|v| v.as_str()) {
+        Some(c) if !c.is_empty() => format!("cred:{c}"),
+        _ => s(conn, "id").to_string(),
+    }
+}
+
 pub async fn load_creds(state: &AppState, conn: &Value) -> Result<Creds, String> {
-    let id = s(conn, "id");
-    let password = state.secrets.get(id).await?;
-    let key_text = if s(conn, "keyMode") == "embedded" { state.secrets.get(&key_name(id)).await? } else { None };
+    let id = secret_base(conn);
+    let password = state.secrets.get(&id).await?;
+    let key_text = if s(conn, "keyMode") == "embedded" { state.secrets.get(&key_name(&id)).await? } else { None };
     Ok(Creds { password, key_text })
 }
 

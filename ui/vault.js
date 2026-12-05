@@ -1,6 +1,82 @@
 'use strict';
 // Passworttresor verwalten (Button in der Kopfleiste) und Synchronisation über eine Sync-Datei
 
+// ---------- Zugänge (Credentials) ----------
+// Dialog zum Anlegen/Bearbeiten eines Zugangs. Liefert den gespeicherten Zugang oder null.
+async function credentialDialog(cred) {
+  if (S.vault.backend === 'vault' && !S.vault.unlocked && !await unlockVault()) return null;
+  const editing = !!cred;
+  const c = editing ? Object.assign({}, cred) : {id: uid(), name: '', user: ''};
+  const sid = 'cred:' + c.id;
+  let hasPw = false, keyInfo = {has: false};
+  const name = h('input', {value: c.name || '', placeholder: 'z. B. „Admin Rechenzentrum“'});
+  const user = h('input', {value: c.user || '', placeholder: 'Leer = Benutzer der Verbindung'});
+  const domain = h('input', {value: c.domain || '', placeholder: 'Nur für RDP, optional'});
+  const pw = h('input', {type: 'password', placeholder: editing ? 'Leer lassen = unverändert' : 'Passwort'});
+  const show = h('input', {type: 'checkbox', onchange: () => { pw.type = show.checked ? 'text' : 'password'; }});
+  const forget = h('input', {type: 'checkbox'});
+  const forgetRow = row('Gespeichertes Passwort löschen', null, h('label', {class: 'switch'}, forget, h('span')));
+  forgetRow.classList.add('hidden');
+  const note = h('textarea', {rows: 2, value: c.note || '', placeholder: 'Notiz (optional, nicht verschlüsselt)'});
+  const keyRow = row('SSH-Schlüssel', 'Kein Schlüssel gespeichert');
+  const keyBtns = h('div', {class: 'row', style: {flexWrap: 'wrap', gap: '6px'}});
+  const label = () => name.value.trim() || 'Zugang';
+
+  async function refreshKey() {
+    try { keyInfo = await withUnlock(() => invoke('key_info', {id: sid})); } catch { keyInfo = {has: false}; }
+    keyRow.querySelector('.s').textContent = keyInfo.has
+      ? `${keyInfo.type || 'Schlüssel'}${keyInfo.encrypted ? ' (Passphrase = Passwort dieses Zugangs)' : ''} · ${keyInfo.fingerprint || ''}` : 'Kein Schlüssel gespeichert – nur Passwort';
+    clear(keyBtns).append(...[
+      h('button', {onclick: async () => { try { const i = await withUnlock(() => invoke('key_generate', {id: sid, label: label(), comment: `${user.value || 'user'}@verbindungsmanager`})); await refreshKey(); toast('Schlüssel erzeugt'); if (i.public) { await clip.writeText(i.public); toast('Öffentlicher Schlüssel kopiert', 3000); } } catch (e) { alertBox('Fehler', String(e)); } }}, 'Neu erzeugen (Ed25519)'),
+      h('button', {onclick: async () => { const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'}); if (!f) return; try { await withUnlock(() => invoke('key_import', {id: sid, label: label(), path: f})); await refreshKey(); toast('Schlüssel übernommen'); } catch (e) { alertBox('Schlüssel nicht übernommen', String(e)); } }}, 'Aus Datei importieren …'),
+      keyInfo.has && keyInfo.public ? h('button', {onclick: async () => { await clip.writeText(keyInfo.public); toast('Öffentlicher Schlüssel kopiert'); }}, 'Öffentlichen Schlüssel kopieren') : null,
+      keyInfo.has ? h('button', {class: 'destructive', onclick: async () => { await withUnlock(() => invoke('key_clear', {id: sid})); refreshKey(); }}, 'Entfernen') : null].filter(Boolean));
+  }
+  if (editing) withUnlock(() => invoke('secret_has', {id: sid})).then(v => { hasPw = v; if (v) forgetRow.classList.remove('hidden'); }).catch(() => {});
+  refreshKey();
+
+  const body = h('div', {},
+    group(null, 'Ein Zugang lässt sich in Verbindungen und Ordnern auswählen. Ändert sich das Passwort, gilt es sofort überall.',
+      row('Name', null, name), row('Benutzer', null, user), row('Domäne', null, domain),
+      row('Passwort', null, h('div', {style: {display: 'grid', gap: '6px', flex: 1}}, pw, h('label', {class: 'vm-check'}, show, 'Eingabe anzeigen'))),
+      forgetRow),
+    group('SSH-Schlüssel (optional)', 'Wird für SSH/SFTP statt der Schlüsseleinstellung der Verbindung verwendet.', keyRow, keyBtns),
+    group('Notiz', null, h('div', {class: 'row stack'}, note)));
+  return new Promise(res => openModal({title: editing ? 'Zugang bearbeiten' : 'Neuer Zugang', cls: 'mid', body,
+    onClose: r => res(r || null),
+    buttons: [{label: 'Abbrechen', value: null}, {label: 'Speichern', kind: 'suggested', default: true, action: async () => {
+      const nm = name.value.trim();
+      if (!nm) { name.classList.add('error'); toast('Bitte einen Namen eingeben'); return false; }
+      Object.assign(c, {name: nm, user: user.value.trim(), domain: domain.value.trim() || undefined, note: note.value.trim() || undefined, hasKey: !!keyInfo.has || undefined});
+      try {
+        if (forget.checked) await withUnlock(() => invoke('secret_clear', {id: sid}));
+        if (pw.value) await withUnlock(() => invoke('secret_set', {id: sid, label: `Zugang: ${nm}`, value: pw.value}));
+      } catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
+      S.data.credentials = S.data.credentials || [];
+      const i = S.data.credentials.findIndex(x => x.id === c.id);
+      if (i >= 0) S.data.credentials[i] = JSON.parse(JSON.stringify(c)); else S.data.credentials.push(JSON.parse(JSON.stringify(c)));
+      S.data.credentials.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      await saveData(); renderTree(); updateOverview();
+      return credById(c.id);
+    }}]}));
+}
+
+async function deleteCredential(cred) {
+  const users = credUsers(cred.id);
+  const txt = users.length
+    ? `${users.length} Ordner/Verbindung(en) verwenden diesen Zugang (${users.slice(0, 5).map(u => '„' + u.name + '“').join(', ')}${users.length > 5 ? ' …' : ''}). Sie erben danach wieder vom Ordner bzw. nutzen eigene Angaben.`
+    : 'Der Zugang wird von keiner Verbindung direkt verwendet.';
+  if (!await confirmBox(`Zugang „${cred.name}“ löschen?`, txt + ' Passwort und SSH-Schlüssel des Zugangs werden aus dem Tresor entfernt.', 'Löschen', true)) return false;
+  try {
+    await withUnlock(() => invoke('secret_clear', {id: 'cred:' + cred.id}));
+    await withUnlock(() => invoke('secret_clear', {id: 'key:cred:' + cred.id}));
+  } catch (e) { toast(String(e)); }
+  for (const u of users) delete u.cred;
+  S.data.credentials = credentials().filter(c => c.id !== cred.id);
+  await saveData(); renderTree(); updateOverview();
+  return true;
+}
+
 // ---------- Tresorverwaltung ----------
 let vaultManager = null;   // offener Dialog (nur einer gleichzeitig)
 
@@ -16,15 +92,18 @@ async function openVaultManager() {
   if (isVault && !S.vault.unlocked && !await unlockVault()) return;
 
   const status = h('div', {class: 'vm-status'});
-  const search = h('input', {type: 'search', placeholder: 'Verbindungen durchsuchen …', class: 'vm-search'});
+  const search = h('input', {type: 'search', placeholder: 'Zugänge und Verbindungen durchsuchen …', class: 'vm-search'});
   const onlyStored = h('input', {type: 'checkbox', checked: true});
   const list = h('div', {class: 'vm-list'});
+  const credList = h('div');
   const body = h('div', {class: 'vm'},
     status,
+    credList,
     h('div', {class: 'vm-tools'}, search, h('label', {class: 'vm-check'}, onlyStored, 'Nur mit gespeicherten Daten')),
     list);
   let entries = [];       // [{conn, pw, key}]
   let orphans = [];       // Tresoreinträge ohne Verbindung
+  let credState = {};     // id → {pw, key}
   const revealed = new Map();
   const timers = [];
 
@@ -59,13 +138,17 @@ async function openVaultManager() {
       if (isVault) {
         const ids = new Set(await withUnlock(() => invoke('vault_entries')));
         entries = conns.map(c => ({conn: c, pw: ids.has(c.id), key: ids.has('key:' + c.id)}));
-        const known = new Set(conns.flatMap(c => [c.id, 'key:' + c.id]));
+        const known = new Set([...conns.flatMap(c => [c.id, 'key:' + c.id]), ...credentials().flatMap(c => ['cred:' + c.id, 'key:cred:' + c.id])]);
+        credState = Object.fromEntries(credentials().map(c => [c.id, {pw: ids.has('cred:' + c.id), key: ids.has('key:cred:' + c.id)}]));
         orphans = [...ids].filter(id => !known.has(id));
       } else {
         entries = await Promise.all(conns.map(async c => ({conn: c,
           pw: await invoke('secret_has', {id: c.id}).catch(() => false),
           key: await invoke('secret_has', {id: 'key:' + c.id}).catch(() => false)})));
         orphans = [];
+        credState = Object.fromEntries(await Promise.all(credentials().map(async c => [c.id, {
+          pw: await invoke('secret_has', {id: 'cred:' + c.id}).catch(() => false),
+          key: await invoke('secret_has', {id: 'key:cred:' + c.id}).catch(() => false)}])));
       }
       S.vault = await invoke('vault_status'); updateVaultButton();
       renderStatus(); render();
@@ -86,16 +169,48 @@ async function openVaultManager() {
     return names.join(' › ');
   }
 
-  function render() {
+  function renderCreds() {
     const q = search.value.trim().toLowerCase();
-    const shown = entries.filter(e => (!onlyStored.checked || e.pw || e.key) &&
+    const creds = credentials().filter(c => !q || [c.name, c.user, c.note].some(x => (x || '').toLowerCase().includes(q)));
+    const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
+    const rows = creds.map(c => {
+      const st = credState[c.id] || {};
+      const shown = revealed.get('cred:' + c.id);
+      const n = credUsers(c.id).length;
+      return h('div', {class: 'row vm-row'},
+        h('span', {class: 'vm-credico'}, ico('key')),
+        h('div', {class: 'label'},
+          h('div', {class: 't'}, c.name),
+          h('div', {class: 's'}, [c.user ? `Benutzer: ${c.user}` : 'ohne Benutzer', c.domain ? `Domäne: ${c.domain}` : null,
+            n ? `direkt verwendet von ${n} Ordner/Verbindung${n === 1 ? '' : 'en'}` : 'noch nicht zugeordnet', c.note || null].filter(Boolean).join(' · ')),
+          h('div', {class: 'vm-badges'},
+            st.pw ? h('span', {class: 'vm-badge on'}, 'Passwort') : h('span', {class: 'vm-badge'}, 'kein Passwort'),
+            st.key ? h('span', {class: 'vm-badge on'}, 'SSH-Schlüssel') : null),
+          shown !== undefined ? h('div', {class: 'vm-secret'}, h('code', {}, shown || '(leer)')) : null),
+        st.pw ? b('eye', shown !== undefined ? 'Passwort verbergen' : 'Passwort anzeigen', () => revealId('cred:' + c.id)) : null,
+        st.pw ? b('copy', 'Passwort kopieren (wird nach 45 s aus der Zwischenablage gelöscht)', () => copyId('cred:' + c.id)) : null,
+        b('edit', 'Bearbeiten', async () => { if (await credentialDialog(c)) load(); }),
+        b('trash', 'Zugang löschen', async () => { if (await deleteCredential(c)) load(); }));
+    });
+    clear(credList).append(h('div', {class: 'group', style: {margin: 0}},
+      h('div', {class: 'vm-head'}, h('h3', {}, 'Zugänge'),
+        h('button', {class: 'suggested', onclick: async () => { if (await credentialDialog(null)) load(); }}, ico('plus'), ' Neuer Zugang')),
+      h('p', {class: 'desc'}, 'Gespeicherte Anmeldedaten, die du in Verbindungen und Ordnern auswählen kannst – Ordner vererben sie an alles darunter.'),
+      rows.length ? h('div', {class: 'rows'}, ...rows)
+        : h('div', {class: 'vm-empty', style: {padding: '10px'}}, q ? 'Kein Zugang passt zur Suche.' : 'Noch keine Zugänge angelegt.')));
+  }
+
+  function render() {
+    renderCreds();
+    const q = search.value.trim().toLowerCase();
+    const shown = entries.filter(e => (!onlyStored.checked || e.pw || e.key || effectiveCred(e.conn)) &&
       (!q || [e.conn.name, e.conn.host, e.conn.user, pathOf(e.conn)].some(x => (x || '').toLowerCase().includes(q))));
     clear(list);
     if (!entries.length) { list.append(h('div', {class: 'vm-empty'}, 'Noch keine Verbindungen angelegt.')); return; }
-    if (!shown.length) list.append(h('div', {class: 'vm-empty'}, onlyStored.checked && !q
-      ? 'Für keine Verbindung sind Zugangsdaten gespeichert. Haken oben entfernen, um alle Verbindungen zu sehen.'
+    if (!shown.length) list.append(h('h3', {class: 'vm-sub'}, 'Verbindungen'), h('div', {class: 'vm-empty'}, onlyStored.checked && !q
+      ? 'Für keine Verbindung sind eigene Zugangsdaten gespeichert oder ein Zugang zugeordnet. Haken oben entfernen, um alle Verbindungen zu sehen.'
       : 'Keine Treffer.'));
-    if (shown.length) list.append(h('div', {class: 'rows'}, ...shown.map(rowFor)));
+    if (shown.length) list.append(h('h3', {class: 'vm-sub'}, 'Verbindungen'), h('div', {class: 'rows'}, ...shown.map(rowFor)));
     if (orphans.length && !q) {
       list.append(h('div', {class: 'group', style: {marginTop: '16px'}},
         h('h3', {}, 'Einträge ohne Verbindung'),
@@ -113,8 +228,10 @@ async function openVaultManager() {
     const shown = revealed.get(c.id);
     if (shown !== undefined) secretBox.append(h('code', {}, shown || '(leer)'));
     const pwLabel = e.key ? 'Passphrase' : c.type === 'teamviewer' ? 'Kennwort' : 'Passwort';
+    const eff = effectiveCred(c);
     const badges = h('div', {class: 'vm-badges'},
-      e.pw ? h('span', {class: 'vm-badge on'}, pwLabel) : h('span', {class: 'vm-badge'}, `kein ${pwLabel}`),
+      eff ? h('span', {class: 'vm-badge on'}, eff.from ? `Zugang „${eff.cred.name}“ (geerbt von „${eff.from.name}“)` : `Zugang „${eff.cred.name}“`) : null,
+      e.pw ? h('span', {class: 'vm-badge on'}, eff ? `eigenes ${pwLabel} (ungenutzt)` : pwLabel) : eff ? null : h('span', {class: 'vm-badge'}, `kein ${pwLabel}`),
       e.key ? h('span', {class: 'vm-badge on'}, 'SSH-Schlüssel') : null);
     const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
     return h('div', {class: 'row vm-row'},
@@ -129,6 +246,23 @@ async function openVaultManager() {
       e.pw || e.key ? b('trash', 'Gespeicherte Zugangsdaten entfernen', () => removeEntry(e)) : null);
   }
 
+  async function revealId(id) {
+    if (revealed.has(id)) { revealed.delete(id); render(); return; }
+    try {
+      revealed.set(id, await withUnlock(() => invoke('secret_get', {id})) || '');
+      render();
+      timers.push(setTimeout(() => { if (revealed.delete(id)) render(); }, 30000));
+    } catch (err) { toast(String(err)); }
+  }
+  async function copyId(id) {
+    try {
+      const pw = await withUnlock(() => invoke('secret_get', {id}));
+      if (!pw) { toast('Kein Wert gespeichert'); return; }
+      await clip.writeText(pw);
+      toast('In die Zwischenablage kopiert – wird nach 45 Sekunden gelöscht', 3000);
+      setTimeout(async () => { try { if (await clip.readText() === pw) await clip.writeText(''); } catch {} }, 45000);
+    } catch (err) { toast(String(err)); }
+  }
   async function reveal(e) {
     if (revealed.has(e.conn.id)) { revealed.delete(e.conn.id); render(); return; }
     try {
