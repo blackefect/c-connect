@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Verbindungsmanager
+Comment=SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten
+Exec=verbindungsmanager
+Icon=de.local.verbindungsmanager
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;sftp;rdp;vnc;teamviewer;remote;terminal;
+StartupNotify=true
+StartupWMClass=verbindungsmanager

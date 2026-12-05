@@ -1,0 +1,576 @@
+'use strict';
+// Sitzungen in Tabs: SSH (+ Dateien), SFTP, RDP/VNC im Tab, externe Programme, TeamViewer, Web
+
+class Tab {
+  constructor(conn, title) {
+    this.id = 't' + uid().slice(0, 16);
+    this.conn = conn;
+    this.title = title || conn.name;
+    this.pane = h('div', {class: 'pane'});
+    this.loading = false; this.offline = false;
+  }
+  setLoading(v) { this.loading = v; Tabs.renderBar(); }
+  setOffline(v) { this.offline = v; Tabs.renderBar(); }
+  activate() {} deactivate() {} close() {}
+  subtitle() { return describe(this.conn); }
+}
+
+function statusPage({icon, title, text, buttons = [], log}) {
+  const p = h('div', {class: 'status-page'},
+    icon ? (typeof icon === 'string' ? h('img', {class: 'big', src: icon}) : icon) : null,
+    h('h1', {}, title || ''), text ? h('p', {}, text) : null,
+    h('div', {class: 'btns'}, ...buttons.map(b => h('button', {class: 'big ' + (b.kind || ''), onclick: b.action}, b.label))),
+    log ? h('details', {}, h('summary', {}, 'Protokoll'), log) : null);
+  return p;
+}
+function connIconUrl(conn) {
+  if (conn.icon && conn.icon.startsWith('custom:') && S.icons[conn.icon.slice(7)]) return S.icons[conn.icon.slice(7)];
+  return tileUrl(conn.icon && SVG_ICONS[conn.icon] ? conn.icon : conn.type, Tree.colorOf(conn));
+}
+
+// ---------- Mehrfacheingabe ----------
+const Broadcast = {
+  enabled: false, tabs: new Set(),
+  register(t) { t.bcMember = true; this.tabs.add(t); this.refresh(); },
+  unregister(t) { this.tabs.delete(t); this.refresh(); },
+  send(src, data) {
+    if (!this.enabled || !src.bcMember) return;
+    for (const t of this.tabs) if (t !== src && t.bcMember && t.running) invoke('ssh_input', {tab: t.id, data});
+  },
+  members() { return [...this.tabs].filter(t => t.bcMember); },
+  setEnabled(v) {
+    this.enabled = v; this.refresh();
+    toast(v ? `Mehrfacheingabe an – Eingaben gehen an ${this.members().filter(t => t.running).length} SSH-Tab(s) (orange umrandet)` : 'Mehrfacheingabe aus', 3000);
+  },
+  refresh() {
+    for (const t of this.tabs) t.termWrap.classList.toggle('broadcast-member', this.enabled && t.bcMember);
+    const b = $('#bc-btn'); b.classList.toggle('on', this.enabled);
+    b.title = this.enabled ? `Mehrfacheingabe AN – ${this.members().length} SSH-Tab(s) empfangen (Strg+Umschalt+B)`
+                           : 'Mehrfacheingabe: in mehreren SSH-Tabs gleichzeitig schreiben (Strg+Umschalt+B)';
+  },
+  popover(anchor) {
+    const sw = switchEl(this.enabled, v => { this.setEnabled(v); });
+    const list = h('div', {class: 'bc-list'});
+    const tabs = [...this.tabs].sort((a, b) => Tabs.list.indexOf(a) - Tabs.list.indexOf(b));
+    if (!tabs.length) list.append(h('div', {class: 'dim'}, 'Keine SSH-Tabs offen'));
+    for (const t of tabs) {
+      const cb = h('input', {type: 'checkbox', checked: t.bcMember, onchange: () => { t.bcMember = cb.checked; this.refresh(); }});
+      list.append(h('label', {class: 'check'}, cb, `Tab ${Tabs.list.indexOf(t)}: ${t.title}${t.running ? '' : ' (getrennt)'}`));
+    }
+    popoverPanel(anchor, h('div', {style: {display: 'grid', gap: '8px', minWidth: '280px'}},
+      h('div', {style: {display: 'flex', alignItems: 'center', gap: '12px'}}, h('b', {style: {flex: 1}}, 'Mehrfacheingabe'), sw),
+      h('div', {class: 'dim small'}, 'Was du in einem angehakten Tab tippst,\ngeht auch an alle anderen angehakten Tabs.'),
+      h('hr', {style: {border: 0, borderTop: '1px solid var(--border)', width: '100%'}}), list));
+  },
+};
+
+// ---------- Rückfragen der SSH-Verbindung ----------
+async function handlePrompt(tab, ev) {
+  if (ev.type === 'hostKey') {
+    const ok = await hostKeyDialog(ev);
+    invoke('answer', {tab: tab.id, kind: 'hostkey', value: ok});
+    return true;
+  }
+  if (ev.type === 'needPassword') {
+    const pw = await promptBox(tab.conn.name, ev.prompt, {password: true, okLabel: 'Anmelden'});
+    invoke('answer', {tab: tab.id, kind: 'password', value: pw});
+    return true;
+  }
+  return false;
+}
+
+// ---------- SSH ----------
+class SshTab extends Tab {
+  constructor(conn) {
+    super(conn);
+    this.kind = 'ssh'; this.running = false;
+    this.termWrap = h('div', {class: 'term-wrap'});
+    this.term = new Terminal({fontFamily: S.settings.terminalFontFamily || 'monospace', fontSize: S.settings.terminalFontSize || 14,
+      scrollback: S.settings.scrollback || 10000, theme: xtermTheme(), cursorBlink: true, allowTransparency: false});
+    this.fit = new FitAddon.FitAddon(); this.term.loadAddon(this.fit);
+    this.files = null;
+    this.split = h('div', {class: 'ssh-split'}, this.termWrap);
+    this.pane.append(this.split);
+    this.setFiles(this.wantsFiles());
+    this.term.open(this.termWrap);
+    this.term.onData(d => this.send(d, true));
+    this.term.onResize(({cols, rows}) => { if (this.running) invoke('ssh_resize', {tab: this.id, cols, rows}); });
+    this.term.attachCustomKeyEventHandler(e => {
+      if (e.type !== 'keydown') return true;
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyC') { const s = this.term.getSelection(); if (s) clip.writeText(s); return false; }
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyV') { clip.readText().then(t => t && this.term.paste(t)); return false; }
+      if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR'].includes(e.code)) return false;
+      if (e.ctrlKey && ['PageUp', 'PageDown', 'Comma'].includes(e.code)) return false;
+      return true;
+    });
+    new ResizeObserver(() => this.refit()).observe(this.termWrap);
+    this.onTheme = () => { this.term.options.theme = xtermTheme(); };
+    document.addEventListener('themechange', this.onTheme);
+    Broadcast.register(this);
+    this.start();
+  }
+  // Dateibereich (SFTP über dieselbe Anmeldung): je Verbindung „immer“/„nie“, sonst laut Einstellungen
+  wantsFiles() {
+    const p = this.conn.sftpPanel;
+    return p === 'on' ? true : p === 'off' ? false : S.settings.sftpWithSsh !== false;
+  }
+  setFiles(on) {
+    if (on && !this.files) {
+      this.files = new FilesPanel(this, this.conn, {compact: true, shared: true});
+      this.split.prepend(this.files.wrap);
+      if (this.running) this.files.attachShared();
+      else if (this.offline) this.files.detach('Die Terminal-Sitzung ist beendet. Zum Neuverbinden im Terminal Enter drücken – die Dateien verbinden sich mit.');
+    } else if (!on && this.files) {
+      this.files.close(); this.files.wrap.remove(); this.files = null;
+    }
+    setTimeout(() => this.refit(), 30);
+  }
+  refit() { if (this.pane.classList.contains('active') && this.termWrap.offsetWidth) try { this.fit.fit(); } catch {} }
+  applyPrefs() {
+    this.term.options.fontFamily = S.settings.terminalFontFamily || 'monospace';
+    this.term.options.fontSize = S.settings.terminalFontSize || 14;
+    this.term.options.scrollback = S.settings.scrollback || 10000;
+    this.refit();
+  }
+  async start() {
+    this.term.reset(); this.refit();
+    this.setLoading(true); this.setOffline(false);
+    const ch = new Channel();
+    ch.onmessage = ev => this.onEvent(ev);
+    this.running = false; this.connecting = true;
+    try {
+      await withUnlock(() => invoke('ssh_open', {tab: this.id, conn: this.conn, cols: this.term.cols, rows: this.term.rows, events: ch}));
+    } catch (e) { this.ended(String(e), true); }
+  }
+  async onEvent(ev) {
+    if (await handlePrompt(this, ev)) return;
+    switch (ev.type) {
+      case 'status': this.term.write(`\x1b[2m${ev.text}\x1b[0m\r\n`); break;
+      case 'connected':
+        this.running = true; this.connecting = false; this.setLoading(false); this.setOffline(false);
+        this.term.reset(); this.refit(); invoke('ssh_resize', {tab: this.id, cols: this.term.cols, rows: this.term.rows});
+        if (this.files) this.files.attachShared();
+        Broadcast.refresh();
+        break;
+      case 'data': this.term.write(b64ToBytes(ev.b64)); break;
+      case 'closed': this.ended(ev.reason, false); break;
+      case 'error': this.ended(ev.message, true); break;
+    }
+  }
+  ended(msg, error) {
+    this.running = false; this.connecting = false;
+    this.setLoading(false); this.setOffline(true);
+    this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── Verbindung beendet. Enter drücken zum Neuverbinden. ──\x1b[0m\r\n`);
+    if (this.files) this.files.detach(error ? msg : 'Die Terminal-Sitzung ist beendet. Zum Neuverbinden im Terminal Enter drücken – die Dateien verbinden sich mit.');
+    Broadcast.refresh();
+  }
+  send(data, fromUser) {
+    if (!this.running) { if (!this.connecting && (data === '\r' || data === '\n')) this.start(); return; }
+    invoke('ssh_input', {tab: this.id, data});
+    if (fromUser) Broadcast.send(this, data);
+  }
+  activate() { setTimeout(() => { this.refit(); this.term.focus(); }, 20); }
+  close() {
+    invoke('ssh_close', {tab: this.id});
+    Broadcast.unregister(this);
+    document.removeEventListener('themechange', this.onTheme);
+    this.term.dispose();
+    if (this.files) this.files.close();
+  }
+}
+
+// ---------- Dateien (SFTP) ----------
+class FilesPanel {
+  constructor(owner, conn, {compact = false, shared = false} = {}) {
+    this.owner = owner; this.conn = conn; this.shared = shared; this.ready = false;
+    this.path = '/'; this.home = '/'; this.history = []; this.showHidden = false; this.entries = []; this.selected = null;
+    const btn = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
+    this.pathIn = h('input', {class: 'fpath mono', onkeydown: e => { if (e.key === 'Enter') this.navigate(this.pathIn.value); }});
+    this.tbody = h('tbody');
+    this.list = h('div', {class: 'flist'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Größe'), h('th', {}, 'Geändert'), h('th', {}, 'Rechte'))), this.tbody));
+    this.prev = h('div', {class: 'fprev'});
+    this.statusLine = h('div', {class: 'fstatus'});
+    this.el = h('div', {class: 'files' + (compact ? ' compact' : '')},
+      h('div', {class: 'ftool'}, btn('back', 'Zurück', () => this.back()), btn('up', 'Übergeordneter Ordner', () => this.navigate(parentPath(this.path))),
+        btn('home', 'Persönlicher Ordner', () => this.navigate(this.home)), compact ? null : this.pathIn,
+        btn('refresh', 'Neu laden', () => this.navigate(this.path, false)), btn('eye', 'Versteckte Dateien zeigen', () => { this.showHidden = !this.showHidden; this.render(); }),
+        btn('folderplus', 'Neuer Ordner', () => this.mkdir()), btn('upload', 'Hochladen …', () => this.upload()),
+        btn('download', 'Herunterladen …', () => this.download()), btn('edit', 'Umbenennen …', () => this.rename()),
+        btn('trash', 'Löschen …', () => this.remove())),
+      h('div', {class: 'fbody'}, this.list, this.prev), this.statusLine);
+    this.msg = h('div', {class: 'status-page'});
+    this.wrap = h('div', {class: compact ? 'ssh-files' : 'files-full', style: compact ? {} : {flex: 1, display: 'flex'}}, this.msg);
+    if (compact) {
+      const g = h('div', {class: 'vgrip'});
+      g.addEventListener('mousedown', e => {
+        const start = e.clientX, w = this.wrap.offsetWidth;
+        const mv = ev => { this.wrap.style.width = Math.max(220, Math.min(900, w + ev.clientX - start)) + 'px'; };
+        const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); owner.refit && owner.refit(); };
+        addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      });
+      this.wrap.append(g);
+    }
+    this.showMsg(shared ? 'Wartet auf die Anmeldung im Terminal …' : 'Verbinde …');
+  }
+  get tab() { return this.owner.id; }
+  showMsg(text, buttons = []) {
+    this.ready = false;
+    clear(this.msg).append(h('p', {}, text), h('div', {class: 'btns'}, ...buttons.map(b => h('button', {class: 'big ' + (b.kind || ''), onclick: b.action}, b.label))));
+    if (this.el.parentNode === this.wrap) this.el.remove();
+    if (this.msg.parentNode !== this.wrap) this.wrap.prepend(this.msg);
+  }
+  showBrowser() { this.ready = true; this.msg.remove(); this.wrap.prepend(this.el); }
+  async attachShared() {
+    try {
+      this.home = await invoke('sftp_open_shared', {tab: this.tab});
+      if (this.closed) return invoke('sftp_close', {tab: this.tab});   // inzwischen abgeschaltet
+      this.showBrowser(); this.navigate(this.home);
+    }
+    catch (e) { this.showMsg('Dateien nicht verfügbar: ' + e); }
+  }
+  async connectOwn() {
+    this.showMsg('Verbinde …');
+    this.owner.setLoading(true);
+    const ch = new Channel();
+    ch.onmessage = async ev => {
+      if (await handlePrompt(this.owner, ev)) return;
+      if (ev.type === 'status') this.showMsg(ev.text);
+    };
+    try {
+      this.home = await withUnlock(() => invoke('sftp_connect', {tab: this.tab, conn: this.conn, events: ch}));
+      this.owner.setOffline(false); this.showBrowser(); this.navigate(this.home);
+    } catch (e) {
+      this.owner.setOffline(true);
+      this.showMsg(String(e), [{label: 'Erneut verbinden', kind: 'suggested', action: () => this.connectOwn()}]);
+    }
+    this.owner.setLoading(false);
+  }
+  detach(text) { this.showMsg(text); }
+  async navigate(path, remember = true) {
+    try {
+      const res = await invoke('sftp_list', {tab: this.tab, path});
+      if (remember && res.path !== this.path) this.history.push(this.path);
+      const keep = res.path === this.path && this.selected ? this.selected.name : null;
+      this.path = res.path; this.entries = res.entries;
+      this.selected = keep ? this.entries.find(x => x.name === keep) || null : null;
+      this.pathIn.value = this.path; this.render();
+    } catch (e) { toast(String(e)); }
+  }
+  back() { const p = this.history.pop(); if (p) this.navigate(p, false); }
+  render() {
+    clear(this.tbody);
+    const vis = this.entries.filter(e => this.showHidden || !e.name.startsWith('.'));
+    for (const e of vis) {
+      const tr = h('tr', {class: this.selected === e ? 'sel' : '', onclick: () => { this.selected = e; this.render(); if (!e.dir) this.preview(e); },
+        ondblclick: () => { if (e.dir) this.navigate(joinPath(this.path, e.name)); }},
+        h('td', {class: 'n'}, h('img', {src: e.dir ? svgUrl('folder', accentColor()) : FILE_ICON(), style: {width: '14px', verticalAlign: '-2px', marginRight: '6px'}}), e.name + (e.link ? ' →' : '')),
+        h('td', {class: 'dim'}, e.dir ? '' : humanSize(e.size)),
+        h('td', {class: 'dim'}, e.mtime ? new Date(e.mtime * 1000).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'}) : ''),
+        h('td', {class: 'dim mono'}, e.perm ? modeString(e.perm) : ''));
+      this.tbody.append(tr);
+    }
+    const hidden = this.entries.length - vis.length;
+    const dirs = vis.filter(e => e.dir).length;
+    this.statusLine.textContent = `${this.path} · ${dirs} Ordner, ${vis.length - dirs} Dateien` + (hidden ? ` · ${hidden} versteckt` : '');
+    if (!this.selected || this.selected.dir) clear(this.prev).append(h('div', {class: 'status-page'}, h('img', {class: 'big', src: FILE_ICON(), style: {opacity: .5, width: '64px', height: '64px'}}), h('b', {}, 'Vorschau'), h('p', {}, 'Eine Datei auswählen, um sie hier anzusehen. Textdateien lassen sich direkt bearbeiten.')));
+  }
+  async preview(e) {
+    const path = joinPath(this.path, e.name);
+    clear(this.prev).append(h('div', {class: 'status-page'}, h('p', {}, 'Lade …')));
+    try {
+      const p = await invoke('sftp_preview', {tab: this.tab, path});
+      clear(this.prev);
+      if (p.kind === 'text') {
+        const ta = h('textarea', {value: p.text, spellcheck: false});
+        const save = h('button', {class: 'suggested', disabled: true, onclick: async () => {
+          try { await invoke('sftp_write_text', {tab: this.tab, path, text: ta.value}); save.disabled = true; toast('Gespeichert: ' + e.name); }
+          catch (err) { alertBox('Speichern fehlgeschlagen', String(err)); }
+        }}, 'Speichern');
+        ta.addEventListener('input', () => { save.disabled = false; });
+        ta.addEventListener('keydown', ev => { if (ev.ctrlKey && ev.key === 's') { ev.preventDefault(); save.click(); } });
+        this.prev.append(h('div', {class: 'ftool'}, h('span', {class: 'dim small', style: {flex: 1}}, e.name), save), ta);
+      } else if (p.kind === 'image') this.prev.append(h('img', {src: p.url}));
+      else this.prev.append(h('div', {class: 'status-page'}, h('p', {}, p.kind === 'toolarge' ? `Zu groß für die Vorschau (${humanSize(p.size)}).` : `Binärdatei (${humanSize(p.size)}) – keine Vorschau.`)));
+    } catch (err) { clear(this.prev).append(h('div', {class: 'status-page'}, h('p', {}, String(err)))); }
+  }
+  async mkdir() {
+    const n = await promptBox('Neuer Ordner', 'Name des Ordners', {okLabel: 'Anlegen'});
+    if (!n) return;
+    try { await invoke('sftp_mkdir', {tab: this.tab, path: joinPath(this.path, n)}); this.navigate(this.path, false); }
+    catch (e) { alertBox('Fehler', String(e)); }
+  }
+  async upload() {
+    const files = await dlg.open({multiple: true});
+    if (!files) return;
+    for (const f of [].concat(files)) {
+      this.statusLine.textContent = 'Lade hoch: ' + f;
+      try { await invoke('sftp_upload', {tab: this.tab, local: f, remoteDir: this.path}); }
+      catch (e) { alertBox('Hochladen fehlgeschlagen', String(e)); }
+    }
+    toast('Hochgeladen'); this.navigate(this.path, false);
+  }
+  async download() {
+    const e = this.selected;
+    if (!e || e.dir) return toast('Bitte zuerst eine Datei auswählen');
+    const target = await dlg.save({defaultPath: e.name});
+    if (!target) return;
+    this.statusLine.textContent = 'Lade herunter: ' + e.name;
+    try { const n = await invoke('sftp_download', {tab: this.tab, remote: joinPath(this.path, e.name), local: target}); toast(`Heruntergeladen: ${e.name} (${humanSize(n)})`); }
+    catch (err) { alertBox('Herunterladen fehlgeschlagen', String(err)); }
+    this.render();
+  }
+  async rename() {
+    const e = this.selected;
+    if (!e) return toast('Bitte zuerst einen Eintrag auswählen');
+    const n = await promptBox('Umbenennen', null, {value: e.name, okLabel: 'Umbenennen'});
+    if (!n || n === e.name) return;
+    try { await invoke('sftp_rename', {tab: this.tab, from: joinPath(this.path, e.name), to: joinPath(this.path, n)}); this.navigate(this.path, false); }
+    catch (err) { alertBox('Fehler', String(err)); }
+  }
+  async remove() {
+    const e = this.selected;
+    if (!e) return toast('Bitte zuerst einen Eintrag auswählen');
+    if (!await confirmBox(`„${e.name}“ löschen?`, e.dir ? 'Der Ordner wird mit allem Inhalt gelöscht.' : 'Die Datei wird gelöscht.', 'Löschen', true)) return;
+    try { await invoke('sftp_delete', {tab: this.tab, path: joinPath(this.path, e.name), dir: e.dir && !e.link}); this.navigate(this.path, false); }
+    catch (err) { alertBox('Löschen fehlgeschlagen', String(err)); }
+  }
+  close() { this.closed = true; invoke('sftp_close', {tab: this.tab}); }
+}
+
+class SftpTab extends Tab {
+  constructor(conn) {
+    super(conn);
+    this.kind = 'sftp';
+    this.files = new FilesPanel(this, conn, {compact: false});
+    this.pane.append(this.files.wrap);
+    this.files.connectOwn();
+  }
+  close() { this.files.close(); }
+}
+
+// ---------- RDP/VNC im Tab (guacd) ----------
+class GuacTab extends Tab {
+  constructor(conn, password) {
+    super(conn);
+    this.kind = 'guac'; this.password = password;
+    this.box = h('div', {class: 'guac', tabindex: 0});
+    this.screen = h('div', {class: 'screen'});
+    this.gmsg = h('div', {class: 'gmsg'}, 'Verbinde …');
+    this.box.append(this.screen, this.gmsg);
+    this.statusWrap = h('div', {style: {flex: 1, display: 'none'}});
+    this.pane.append(this.box, this.statusWrap);
+    this.box.addEventListener('mousedown', () => this.box.focus());
+    this.box.addEventListener('focus', () => this.pushClipboard());
+    new ResizeObserver(() => this.onResize()).observe(this.box);
+    setTimeout(() => this.start(), 30);
+  }
+  start() {
+    const G = Guacamole, tab = this;
+    this.statusWrap.style.display = 'none'; this.box.style.display = '';
+    clear(this.screen); this.gmsg.style.display = ''; this.gmsg.textContent = 'Verbinde …';
+    this.setLoading(true); this.setOffline(false);
+    function BridgeTunnel() {
+      G.Tunnel.call(this);
+      const t = this, parser = new G.Parser();
+      parser.oninstruction = (op, args) => { if (t.oninstruction) t.oninstruction(op, args); };
+      const setState = s => { if (t.state !== s) { t.state = s; if (t.onstatechange) t.onstatechange(s); } };
+      this.connect = () => setState(G.Tunnel.State.OPEN);
+      this.disconnect = () => { setState(G.Tunnel.State.CLOSED); invoke('guac_close', {tab: tab.id}); };
+      this.sendMessage = (...args) => {
+        if (!args.length) return;
+        invoke('guac_send', {tab: tab.id, data: args.map(a => { const s = String(a); return [...s].length + '.' + s; }).join(',') + ';'});
+      };
+      this.receive = s => parser.receive(s);
+      this.closed = () => setState(G.Tunnel.State.CLOSED);
+    }
+    BridgeTunnel.prototype = Object.create(G.Tunnel.prototype);
+    const tunnel = this.tunnel = new BridgeTunnel();
+    const client = this.client = new G.Client(tunnel);
+    const display = this.display = client.getDisplay();
+    const el = display.getElement();
+    this.screen.append(el);
+    display.onresize = () => this.scale();
+    client.onstatechange = s => { if (s === 3) { this.gmsg.style.display = 'none'; this.setLoading(false); } };
+    client.onerror = st => this.fail('Fehler: ' + ((st && (st.message || st.code)) || 'unbekannt'));
+    client.onclipboard = (stream, mimetype) => {
+      if (!/^text\//.test(mimetype)) return;
+      const r = new G.StringReader(stream); let d = '';
+      r.ontext = t => { d += t; }; r.onend = () => { this.lastClip = d; clip.writeText(d); };
+    };
+    const mouse = new G.Mouse(el);
+    const send = state => client.sendMouseState(state, true);
+    if (mouse.onEach) mouse.onEach(['mousedown', 'mouseup', 'mousemove'], e => send(e.state));
+    else mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = send;
+    const kb = this.keyboard = new G.Keyboard(this.box);
+    kb.onkeydown = ks => {
+      if (kb.modifiers.ctrl && kb.modifiers.alt && ks === 0xff0d) { App.toggleImmersive(this); return false; }
+      client.sendKeyEvent(1, ks); return false;
+    };
+    kb.onkeyup = ks => client.sendKeyEvent(0, ks);
+    this.box.addEventListener('blur', () => kb.reset());
+    client.connect('');
+    const ch = new Channel();
+    ch.onmessage = ev => {
+      if (ev.type === 'data') tunnel.receive(ev.text);
+      else if (ev.type === 'ready') this.gmsg.textContent = 'Verbunden – warte auf Bild …';
+      else if (ev.type === 'closed') { tunnel.closed(); this.fail(ev.reason, false); }
+      else if (ev.type === 'error') { tunnel.closed(); this.fail(ev.message); }
+    };
+    const w = Math.max(320, this.box.clientWidth), hgt = Math.max(240, this.box.clientHeight);
+    withUnlock(() => invoke('guac_open', {tab: this.id, conn: this.conn, password: this.password || null, width: w, height: hgt,
+      dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: ch})).catch(e => this.fail(String(e)));
+    this.box.focus();
+  }
+  scale() {
+    const d = this.display; if (!d) return;
+    const dw = d.getWidth(), dh = d.getHeight();
+    if (dw && dh) d.scale(Math.min(this.box.clientWidth / dw, this.box.clientHeight / dh, 1));
+  }
+  onResize() {
+    this.scale();
+    clearTimeout(this.rt);
+    this.rt = setTimeout(() => { if (this.client && this.box.clientWidth) this.client.sendSize(this.box.clientWidth, this.box.clientHeight); }, 250);
+  }
+  async pushClipboard() {
+    try {
+      const t = await clip.readText();
+      if (t && t !== this.lastClip && this.client) {
+        this.lastClip = t;
+        const w = new Guacamole.StringWriter(this.client.createClipboardStream('text/plain'));
+        w.sendText(t); w.sendEnd();
+      }
+    } catch {}
+  }
+  fail(text, error = true) {
+    this.setLoading(false); this.setOffline(true);
+    if (App.immersiveTab === this) App.leaveImmersive();
+    this.box.style.display = 'none'; this.statusWrap.style.display = 'flex';
+    clear(this.statusWrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name, text: text,
+      buttons: [{label: 'Neu verbinden', kind: 'suggested', action: () => this.start()},
+                {label: 'In eigenem Fenster öffnen', action: () => App.openExternal(this.conn, this.password)}]}));
+  }
+  activate() {
+    setTimeout(() => { this.onResize(); this.box.focus(); }, 30);
+    if (S.settings.rdpFullscreen && this.box.style.display !== 'none') App.enterImmersive(this);
+  }
+  deactivate() { if (App.immersiveTab === this) App.leaveImmersive(); }
+  close() { try { this.client && this.client.disconnect(); } catch {} invoke('guac_close', {tab: this.id}); }
+}
+
+// ---------- Externe Programme / TeamViewer ----------
+class ExtTab extends Tab {
+  constructor(conn, password) {
+    super(conn);
+    this.kind = 'ext'; this.password = password; this.running = false;
+    this.logEl = h('pre');
+    this.wrap = h('div', {style: {flex: 1, display: 'flex'}});
+    this.pane.append(this.wrap);
+    this.start();
+  }
+  render(text) {
+    const tv = this.conn.type === 'teamviewer';
+    clear(this.wrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name, text, log: this.logEl,
+      buttons: this.running ? (tv ? [] : [{label: 'Trennen', kind: 'destructive', action: () => { this.stopping = true; invoke('ext_stop', {tab: this.id}); }}])
+                            : [{label: tv ? 'Erneut öffnen' : 'Neu verbinden', kind: 'suggested', action: () => this.start()}]}));
+  }
+  async start() {
+    this.logEl.textContent = '';
+    const ch = new Channel();
+    ch.onmessage = ev => this.onEvent(ev);
+    this.running = true; this.setOffline(false);
+    this.render('Starte …');
+    try { await withUnlock(() => invoke('ext_open', {tab: this.id, conn: this.conn, password: this.password || null, fullscreen: !!S.settings.rdpFullscreen, events: ch})); }
+    catch (e) { this.running = false; this.render(String(e)); }
+  }
+  async onEvent(ev) {
+    const tv = this.conn.type === 'teamviewer';
+    if (ev.type === 'started') {
+      this.logEl.textContent += `$ ${ev.label}\n`;
+      let note = tv ? 'TeamViewer wurde mit dieser ID gestartet – die Sitzung läuft im TeamViewer-Fenster.' : 'Die Sitzung läuft in einem eigenen Fenster.';
+      if (tv) {
+        const pw = await withUnlock(() => invoke('secret_get', {id: this.conn.id})).catch(() => null);
+        if (pw) {
+          await clip.writeText(pw);
+          this.pwNote = 'Das gespeicherte Passwort liegt 45 Sekunden in der Zwischenablage: im TeamViewer-Fenster mit Strg+V einfügen.';
+          setTimeout(async () => { try { if (await clip.readText() === pw) await clip.writeText(''); } catch {} }, 45000);
+        }
+      }
+      this.render(note + (this.pwNote ? '\n' + this.pwNote : ''));
+    } else if (ev.type === 'line') { this.logEl.textContent += ev.text + '\n'; }
+    else if (ev.type === 'exited') {
+      this.running = false; this.setOffline(!tv);
+      this.render(tv ? (ev.code === 0 || ev.code === null ? 'An TeamViewer übergeben – die Sitzung läuft im TeamViewer-Fenster.' + (this.pwNote ? '\n' + this.pwNote : '')
+                                                           : `TeamViewer wurde mit Fehlercode ${ev.code} beendet. Läuft der Dienst? „sudo systemctl enable --now teamviewerd“.`)
+                     : (this.stopping ? 'Getrennt.' : ev.code === 0 || ev.code === null ? 'Die Sitzung wurde beendet.' : `Die Sitzung wurde mit Fehlercode ${ev.code} beendet. Details im Protokoll.`));
+      this.stopping = false;
+    } else if (ev.type === 'error') { this.running = false; this.setOffline(true); this.render(ev.message); }
+  }
+  close() { if (this.running && this.conn.type !== 'teamviewer') invoke('ext_stop', {tab: this.id}); }
+}
+
+// ---------- Web-Oberflächen ----------
+class WebTab extends Tab {
+  constructor(conn, url, title) {
+    super(conn, title);
+    this.kind = 'web'; this.url = url || conn.host; this.opened = false; this.statusShown = false;
+    this.host = h('div', {class: 'web-host'});
+    this.statusWrap = h('div', {style: {flex: 1, display: 'none'}});
+    this.pane.append(this.host, this.statusWrap);
+    new ResizeObserver(() => this.sendBounds()).observe(this.host);
+  }
+  rect() {
+    const r = this.host.getBoundingClientRect();
+    // bei automatisch ausgeblendeter Seitenleiste links einen Streifen frei lassen,
+    // sonst erreicht die Maus den Rand-Auslöser nicht (die Webseite liegt darüber)
+    const gap = S.settings.autohide && r.left < 12 ? 12 - r.left : 0;
+    return [r.left + gap, r.top, Math.max(1, r.width - gap), r.height];
+  }
+  active() { return Tabs.active === this; }
+  async activate() {
+    if (!this.opened) { this.opened = true; await this.open(); }
+    this.syncVisible(); this.sendBounds();
+  }
+  async open() {
+    this.setLoading(true);
+    try { await withUnlock(() => invoke('web_open', {tab: this.id, url: this.url, rect: this.rect(), conn: this.conn})); this.setOffline(false); }
+    catch (e) { this.opened = false; this.showStatus('Die Seite konnte nicht geöffnet werden:\n' + e, [{label: 'Erneut versuchen', kind: 'suggested', action: () => { this.hideStatus(); this.activate(); }}]); }
+    this.setLoading(false);
+    this.syncVisible();
+  }
+  sendBounds() { if (this.opened && this.active() && this.host.offsetWidth) invoke('web_bounds', {tab: this.id, rect: this.rect()}); }
+  syncVisible() { if (this.opened) invoke('web_show', {tab: this.id, visible: this.active() && !this.statusShown && !overlayCount}); }
+  deactivate() { if (this.opened) invoke('web_show', {tab: this.id, visible: false}); }
+  close() { invoke('web_close', {tab: this.id}); }
+  showStatus(text, buttons, title, icon) {
+    this.statusShown = true; this.host.style.display = 'none'; this.statusWrap.style.display = 'flex';
+    clear(this.statusWrap).append(statusPage({icon: icon || connIconUrl(this.conn), title: title || this.conn.name, text, buttons}));
+    this.syncVisible();
+  }
+  hideStatus() { this.statusShown = false; this.host.style.display = ''; this.statusWrap.style.display = 'none'; this.syncVisible(); this.sendBounds(); }
+  onTls(ev) {
+    let own = false;
+    try { own = new URL(ev.uri).hostname === new URL(this.conn.host).hostname; } catch {}
+    const changed = own && ev.changed;
+    const text = (changed ? '⚠ Das Zertifikat hat sich seit dem letzten Besuch GEÄNDERT. Das kann auf einen Angriff hindeuten – nur fortfahren, wenn das Gerät neu eingerichtet wurde.\n\n' : '') +
+      `Das Zertifikat von ${ev.host} ist ${(ev.reasons.length ? ev.reasons : ['nicht vertrauenswürdig']).join(', ')}.\n\n` +
+      `Aussteller: ${ev.issuer || '?'}\nGültig bis: ${ev.until || '?'}\nSHA-256: ${ev.fingerprint}\n\n` +
+      'Bei Management-Oberflächen im eigenen Netz ist das oft normal. Vergleiche den Fingerabdruck am besten mit dem am Gerät angezeigten.';
+    this.showStatus(text, [
+      {label: 'Abbrechen', action: () => this.showStatus('Verbindung abgebrochen – dem Zertifikat wurde nicht vertraut.', [{label: 'Erneut versuchen', kind: 'suggested', action: () => { this.hideStatus(); invoke('web_close', {tab: this.id}); this.opened = false; this.activate(); }}])},
+      {label: own ? 'Vertrauen und merken' : 'Diesmal vertrauen', kind: changed ? '' : 'suggested', action: async () => {
+        if (own) {
+          const f = findNode(this.conn.id);
+          if (f) { f.node.tlsCert = ev.pem; this.conn.tlsCert = ev.pem; await saveData(); }
+        }
+        this.hideStatus();
+        invoke('web_trust', {tab: this.id, pem: ev.pem, host: ev.host, uri: ev.uri});
+      }}], 'Zertifikat prüfen', svgUrl('shield', changed ? '#e66100' : accentColor()));
+  }
+}
+overlayHooks.push(open => { const t = Tabs.active; if (t && t.kind === 'web') t.syncVisible(); });
+listen('web-tls', e => { const t = Tabs.byId(e.payload.tab); if (t) t.onTls(e.payload); });
+listen('web-popup', e => {
+  const parent = Tabs.byId(e.payload.tab);
+  if (!parent) return;
+  Tabs.add(new WebTab(parent.conn, e.payload.url, `${parent.conn.name} – Fenster`));
+});

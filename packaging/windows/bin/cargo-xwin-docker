@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# „Runner“ für cargo tauri: kompiliert im Container mit cargo-xwin (MSVC-Ziel)
+exec "$(dirname "$(readlink -f "$0")")/../in-docker.sh" cargo-xwin "$@"

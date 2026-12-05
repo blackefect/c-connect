@@ -1,0 +1,240 @@
+'use strict';
+// Grundbausteine: Tauri-Anbindung, DOM, Symbole, Themes, Daten-Helfer
+
+const TAURI = window.__TAURI__;
+const invoke = (cmd, args) => TAURI.core.invoke(cmd, args);
+const Channel = TAURI.core.Channel;
+const listen = (ev, cb) => TAURI.event.listen(ev, cb);
+const dlg = TAURI.dialog;
+const clip = TAURI.clipboardManager;
+
+// Fehler der Oberfläche ins Programmprotokoll
+window.addEventListener('error', e => invoke('ui_log', {msg: `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`}));
+window.addEventListener('unhandledrejection', e => invoke('ui_log', {msg: 'Unbehandelt: ' + (e.reason && e.reason.stack || e.reason)}));
+
+const S = {             // globaler Programmzustand
+  data: null, settings: {}, customThemes: {}, icons: {}, iconNames: [], platform: 'linux',
+  configDir: '', vault: {}, bitwarden: false, teamviewer: false, version: '',
+  selected: null, expanded: new Set(),
+};
+
+// ---------- DOM ----------
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else if (k === 'value') e.value = v;   // Eigenschaft, nicht Attribut (wichtig für <textarea>)
+    else if (k in e && typeof v !== 'string') e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat(9)) {
+    if (k === null || k === undefined || k === false) continue;
+    e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return e;
+}
+const $ = (sel, root = document) => root.querySelector(sel);
+function clear(e) { while (e.firstChild) e.firstChild.remove(); return e; }
+
+// ---------- Programmsymbole (Linien-Icons) ----------
+const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  edit: '<path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z"/><path d="M14 7l3 3"/>',
+  trash: '<path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10.5 10v6.5M13.5 10v6.5"/>',
+  dots: '<circle cx="6" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18" cy="12" r=".9"/>',
+  sidebar: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M9 5v14M5 8.5h2M5 11h2"/>',
+  keyboard: '<rect x="2.5" y="6.5" width="19" height="11" rx="1.5"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7.5 14h9"/>',
+  lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="1"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
+  unlock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="1"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.8-1.2"/>',
+  x: '<path d="M7 7l10 10M17 7L7 17"/>',
+  winmin: '<path d="M7 15.5h10"/>',
+  winmax: '<rect x="7" y="7" width="10" height="10" rx="1"/>',
+  winrestore: '<rect x="6.5" y="9" width="8.5" height="8.5" rx="1"/><path d="M9.5 6.5h8v8"/>',
+  back: '<path d="M14.5 6l-6 6 6 6"/>', next: '<path d="M9.5 6l6 6-6 6"/>',
+  chevron: '<path d="M9.5 6.5l5.5 5.5-5.5 5.5"/>',
+  up: '<path d="M12 19V5.5M6.5 11l5.5-5.5 5.5 5.5"/>',
+  home: '<path d="M4 11l8-6.5 8 6.5M6 9.5V19.5h12V9.5"/>',
+  refresh: '<path d="M19 12a7 7 0 1 1-2-4.9M19 4.5v4h-4"/>',
+  eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.75"/>',
+  folderplus: '<path d="M3 6.5h6.5l2 2H21V19H3z"/><path d="M12 11v5.5M9.25 13.75h5.5"/>',
+  upload: '<path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M5 19.5h14"/>', download: '<path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
+  files: '<path d="M3 6.5h6.5l2 2H21V19H3z"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8.5 4v4.5h6.5V4M8.5 20v-6h7v6"/>',
+  key: '<circle cx="8" cy="15" r="3.75"/><path d="M10.7 12.3L19 4M16 7l2.5 2.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5v-4h-11v11h4"/>',
+  appearance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+  link: '<rect x="3.5" y="4.5" width="17" height="6.5" rx="1"/><rect x="3.5" y="13" width="17" height="6.5" rx="1"/><path d="M7 7.75h.01M7 16.25h.01"/>',
+  archive: '<rect x="3.5" y="4.5" width="17" height="4" rx=".5"/><path d="M5 8.5v11h14v-11M10 12h4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+};
+function ico(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i');
+  s.innerHTML = UI_ICONS[name] || '';
+  return s;
+}
+
+// ---------- Verbindungssymbole ----------
+function svgUrl(name, color, filled) {
+  const body = filled ? '<circle cx="12" cy="12" r="10"/>' : (SVG_ICONS[name] || SVG_ICONS.server);
+  const attrs = filled ? `fill="${color}" stroke="none"`
+    : `fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ${attrs}>${body}</svg>`);
+}
+// Farbige Kachel mit weißem Symbol (wie die Seitenleisten-Symbole unter macOS)
+function tileUrl(name, color) {
+  const body = SVG_ICONS[name] || SVG_ICONS.server;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6.5" fill="${color}"/>` +
+    `<g transform="translate(4.2 4.2) scale(.65)" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`);
+}
+function FILE_ICON() {
+  const c = getComputedStyle(document.documentElement).getPropertyValue('--dim').trim() || '#888';
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${c.startsWith('color-mix') ? '#888' : c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12.5h6M9 16h6"/></svg>`);
+}
+function accentColor() { return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3584e4'; }
+function nodeColor(node, parentColor) { return node.color || parentColor || accentColor(); }
+function nodeIcon(node, color) {
+  if (node.icon && node.icon.startsWith('custom:')) {
+    const url = S.icons[node.icon.slice(7)];
+    if (url) return h('img', {class: 'ni', src: url, alt: ''});
+  }
+  const name = node.icon && SVG_ICONS[node.icon] ? node.icon : node.type;
+  return h('img', {class: 'ni', src: node.type === 'folder' ? svgUrl(name, color) : tileUrl(name, color), alt: ''});
+}
+
+// ---------- Hinweise ----------
+function toast(text, ms = 4000) {
+  const t = h('div', {class: 'toast'}, text);
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), ms);
+}
+listen('toast', e => toast(e.payload, 5000));
+
+// ---------- Überlagerungen (Dialoge/Menüs) ----------
+// Eingebettete Webseiten liegen über der Oberfläche; solange ein Dialog oder Menü
+// offen ist, wird die aktive Webseite ausgeblendet.
+let overlayCount = 0;
+const overlayHooks = [];
+function overlayOpened() { overlayCount++; overlayHooks.forEach(f => f(true)); }
+function overlayClosed() { overlayCount = Math.max(0, overlayCount - 1); if (!overlayCount) overlayHooks.forEach(f => f(false)); }
+
+// ---------- Themes ----------
+function allThemes() { return Object.assign({}, BUILTIN_THEMES, S.customThemes); }
+function currentTheme() { return allThemes()[S.settings.theme || 'system'] || BUILTIN_THEMES.system; }
+function systemDark() { return window.matchMedia('(prefers-color-scheme: dark)').matches; }
+function isDark(t) { return t.dark === null || t.dark === undefined ? systemDark() : !!t.dark; }
+function applyTheme() {
+  const t = currentTheme(), root = document.documentElement, dark = isDark(t);
+  root.classList.toggle('dark', dark);
+  const props = ['--bg', '--fg', '--side', '--card', '--accent', '--accent-fg', '--border', '--dim', '--hover', '--sel'];
+  props.forEach(p => root.style.removeProperty(p));
+  if (t.dark !== null && t.dark !== undefined && t.sidebar) {
+    root.style.setProperty('--bg', t.bg); root.style.setProperty('--fg', t.fg);
+    root.style.setProperty('--side', t.sidebar); root.style.setProperty('--card', t.card);
+    root.style.setProperty('--accent', t.accent);
+    root.style.setProperty('--accent-fg', dark ? t.bg : '#ffffff');
+    root.style.setProperty('--border', `color-mix(in srgb, ${t.fg} 14%, transparent)`);
+    root.style.setProperty('--dim', `color-mix(in srgb, ${t.fg} 62%, transparent)`);
+    root.style.setProperty('--hover', `color-mix(in srgb, ${t.fg} 8%, transparent)`);
+    root.style.setProperty('--sel', `color-mix(in srgb, ${t.accent} 28%, transparent)`);
+  }
+  root.style.setProperty('--term-bg', t.bg);
+  document.dispatchEvent(new CustomEvent('themechange'));
+}
+function xtermTheme(t = currentTheme()) {
+  const p = t.palette;
+  const names = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+  const o = {background: t.bg, foreground: t.fg, cursor: t.cursor || t.fg,
+             selectionBackground: t.selection || 'rgba(128,128,128,.4)'};
+  names.forEach((n, i) => { o[n] = p[i]; o['bright' + n[0].toUpperCase() + n.slice(1)] = p[i + 8]; });
+  return o;
+}
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+// ---------- Daten ----------
+const TYPES = [['ssh', 'SSH (Terminal)'], ['rdp', 'RDP'], ['vnc', 'VNC'], ['sftp', 'SFTP / SCP (Dateien)'],
+               ['teamviewer', 'TeamViewer'], ['web', 'Web-Oberfläche (im Tab)']];
+const DEFAULT_PORTS = {ssh: 22, rdp: 3389, vnc: 5900, sftp: 22, teamviewer: 5938, web: 443};
+const nodeKeys = new WeakMap();
+let keyCounter = 0;
+function nodeKey(n) {
+  if (n.type !== 'folder' && n.id) return n.id;
+  if (!nodeKeys.has(n)) nodeKeys.set(n, 'f' + (++keyCounter));
+  return nodeKeys.get(n);
+}
+function walk(folder, fn, parent = null, depth = 0) {
+  for (const c of folder.children || []) {
+    if (fn(c, folder, depth) === false) return false;
+    if (c.type === 'folder' && walk(c, fn, c, depth + 1) === false) return false;
+  }
+}
+function findNode(key) {
+  let found = null, parent = null;
+  if (key === nodeKey(S.data)) return {node: S.data, parent: null};
+  walk(S.data, (c, p) => { if (nodeKey(c) === key) { found = c; parent = p; return false; } });
+  return found ? {node: found, parent} : null;
+}
+function connections(folder = S.data) {
+  const out = [];
+  walk(folder, c => { if (c.type !== 'folder') out.push(c); });
+  return out;
+}
+function formatTvId(id) {
+  let d = String(id || '').replace(/\D/g, ''), g = [];
+  while (d) { g.unshift(d.slice(-3)); d = d.slice(0, -3); }
+  return g.join(' ') || String(id || '');
+}
+function describe(n) {
+  if (n.type === 'folder') { const c = connections(n).length; return `Ordner · ${c} Verbindung${c === 1 ? '' : 'en'}`; }
+  if (n.type === 'teamviewer') return `TeamViewer · ID ${formatTvId(n.host)}`;
+  if (n.type === 'web') return `Web · ${n.host}`;
+  return `${n.type.toUpperCase()} · ${n.user ? n.user + '@' : ''}${n.host}:${n.port || DEFAULT_PORTS[n.type]}`;
+}
+function normalizeWebUrl(text) {
+  text = (text || '').trim();
+  if (!text) return null;
+  if (!text.includes('://')) text = 'https://' + text;
+  try {
+    const u = new URL(text);
+    if (!['http:', 'https:'].includes(u.protocol) || !u.hostname) return null;
+    return text;
+  } catch { return null; }
+}
+function sameWebHost(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.hostname === y.hostname && x.port === y.port; }
+  catch { return false; }
+}
+function uid() { return crypto.randomUUID().replace(/-/g, ''); }
+async function saveData() {
+  try { await invoke('save_data', {data: S.data}); }
+  catch (e) { toast('Speichern fehlgeschlagen: ' + e); }
+}
+async function saveSettings() {
+  try { await invoke('save_settings', {settings: S.settings}); }
+  catch (e) { toast('Einstellungen nicht gespeichert: ' + e); }
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function humanSize(n) {
+  for (const u of ['B', 'KB', 'MB', 'GB', 'TB']) { if (n < 1024 || u === 'TB') return (u === 'B' ? n : n.toFixed(1)) + ' ' + u; n /= 1024; }
+}
+function modeString(m) {
+  const t = (m & 0o170000) === 0o040000 ? 'd' : (m & 0o170000) === 0o120000 ? 'l' : '-';
+  let s = t;
+  for (const sh of [6, 3, 0]) { const b = (m >> sh) & 7; s += (b & 4 ? 'r' : '-') + (b & 2 ? 'w' : '-') + (b & 1 ? 'x' : '-'); }
+  return s;
+}
+function joinPath(dir, name) { return dir.endsWith('/') ? dir + name : dir + '/' + name; }
+function parentPath(p) { if (p === '/' || !p) return '/'; const i = p.replace(/\/+$/, '').lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); }

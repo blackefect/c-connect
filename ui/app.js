@@ -1,0 +1,425 @@
+'use strict';
+// Hauptfenster: Verbindungsbaum, Tabs, Kopfleiste, Tastenkürzel, Start
+
+// ---------- Verbindungsbaum ----------
+const Tree = {
+  colors: new WeakMap(),
+  colorOf(node) { return this.colors.get(node) || node.color || accentColor(); },
+  render() {
+    const root = clear($('#tree'));
+    const build = (folder, parentColor, container) => {
+      for (const n of folder.children || []) {
+        const color = n.color || parentColor || accentColor();
+        this.colors.set(n, color);
+        const key = nodeKey(n), isF = n.type === 'folder', open = S.expanded.has(key);
+        const el = h('div', {class: 'node' + (S.selected === key ? ' sel' : ''), draggable: true, role: 'treeitem', 'data-key': key,
+            title: isF ? describe(n) : `${n.name}\n${describe(n)}`},
+          h('span', {class: 'tw' + (open ? ' open' : ''), onclick: e => { e.stopPropagation(); this.toggle(key); }}, isF ? ico('chevron') : ''),
+          nodeIcon(n, color),
+          h('div', {class: 'nl'}, h('div', {class: 'nn'}, n.name || '(ohne Namen)')));
+        el.addEventListener('click', () => this.select(key));
+        el.addEventListener('dblclick', () => isF ? this.toggle(key) : App.connect(n));
+        el.addEventListener('contextmenu', e => { e.preventDefault(); this.select(key); this.contextMenu(n, e.clientX, e.clientY); });
+        el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-vm', key); e.dataTransfer.effectAllowed = 'move'; });
+        el.addEventListener('dragover', e => {
+          e.preventDefault();
+          const r = el.getBoundingClientRect(), into = isF && e.clientY > r.top + r.height * 0.3 && e.clientY < r.bottom - r.height * 0.3;
+          el.classList.toggle('drop-into', into); el.classList.toggle('drop-before', !into);
+        });
+        el.addEventListener('dragleave', () => el.classList.remove('drop-into', 'drop-before'));
+        el.addEventListener('drop', e => {
+          e.preventDefault();
+          const into = el.classList.contains('drop-into');
+          el.classList.remove('drop-into', 'drop-before');
+          this.move(e.dataTransfer.getData('text/x-vm'), key, into);
+        });
+        container.append(el);
+        if (isF && open) { const c = h('div', {class: 'children'}); container.append(c); build(n, color, c); }
+      }
+    };
+    build(S.data, null, root);
+    root.ondragover = e => e.preventDefault();
+    root.ondrop = e => { if (e.target === root) { e.preventDefault(); this.move(e.dataTransfer.getData('text/x-vm'), null, true); } };
+    $('#btn-connect').disabled = $('#btn-edit').disabled = $('#btn-delete').disabled = !this.selectedNode();
+  },
+  toggle(key) { S.expanded.has(key) ? S.expanded.delete(key) : S.expanded.add(key); this.render(); },
+  select(key) { S.selected = key; this.render(); updateOverview(); $('#tree').focus({preventScroll: true}); },
+  selectedNode() { const f = S.selected && findNode(S.selected); return f ? f.node : null; },
+  targetFolder() {
+    const f = S.selected && findNode(S.selected);
+    if (!f) return S.data;
+    return f.node.type === 'folder' ? f.node : (f.parent || S.data);
+  },
+  move(srcKey, dstKey, into) {
+    if (!srcKey || srcKey === dstKey) return;
+    const src = findNode(srcKey);
+    if (!src) return;
+    const dst = dstKey ? findNode(dstKey) : {node: S.data, parent: null};
+    // nicht in sich selbst verschieben
+    if (src.node.type === 'folder') { let bad = false; walk(src.node, c => { if (nodeKey(c) === dstKey) bad = true; }); if (bad) return; }
+    const from = src.parent || S.data;
+    from.children.splice(from.children.indexOf(src.node), 1);
+    if (into) { dst.node.children = dst.node.children || []; dst.node.children.push(src.node); if (dstKey) S.expanded.add(dstKey); }
+    else { const p = dst.parent || S.data; p.children.splice(p.children.indexOf(dst.node), 0, src.node); }
+    saveData(); this.render();
+  },
+  contextMenu(n, x, y) {
+    const isF = n.type === 'folder';
+    popupMenu(null, [
+      isF ? null : {label: 'Verbinden', icon: 'play', key: 'Strg+Enter', action: () => App.connect(n)},
+      !isF && ['ssh', 'sftp'].includes(n.type) ? {label: 'Dateien öffnen', icon: 'files', action: () => App.openFiles(n)} : null,
+      !isF && ['rdp', 'vnc'].includes(n.type) ? {label: 'In eigenem Fenster öffnen', icon: 'next', action: () => App.connect(n, true)} : null,
+      {label: 'Bearbeiten …', icon: 'edit', key: 'F2', action: () => App.edit()},
+      isF ? null : {label: 'Duplizieren', icon: 'copy', action: () => App.duplicate()},
+      '-',
+      {label: 'Neue Verbindung hier …', icon: 'plus', action: () => App.newConnection('ssh')},
+      {label: 'Neuer Ordner hier …', icon: 'folderplus', action: () => App.newConnection('folder')},
+      '-',
+      {label: 'Löschen …', icon: 'trash', key: 'Entf', action: () => App.remove()},
+    ], {x, y});
+  },
+};
+function renderTree() { Tree.render(); }
+
+// ---------- Tabs ----------
+const Tabs = {
+  list: [], active: null, overview: null,
+  init() {
+    this.overview = {id: 'overview', kind: 'overview', pane: h('div', {class: 'pane'}), title: 'Übersicht',
+      activate() {}, deactivate() {}, close() {}, subtitle: () => ''};
+    this.list.push(this.overview);
+    $('#content').append(this.overview.pane);
+    this.activate(this.overview);
+  },
+  byId(id) { return this.list.find(t => t.id === id); },
+  add(tab) {
+    this.list.push(tab);
+    $('#content').append(tab.pane);
+    this.activate(tab);
+    if (S.settings.autohide) App.hideSidebar();
+    return tab;
+  },
+  activate(tab) {
+    if (this.active && this.active !== tab) { this.active.pane.classList.remove('active'); this.active.deactivate(); }
+    this.active = tab;
+    tab.pane.classList.add('active');
+    this.renderBar();
+    App.relayout();
+    $('#title').textContent = tab === this.overview ? 'Verbindungsmanager' : tab.title;
+    $('#subtitle').textContent = tab === this.overview ? '' : tab.subtitle();
+    tab.activate();
+  },
+  close(tab) {
+    if (tab === this.overview) return;
+    const i = this.list.indexOf(tab);
+    tab.close(); tab.pane.remove();
+    this.list.splice(i, 1);
+    if (this.active === tab) { this.active = null; this.activate(this.list[Math.min(i, this.list.length - 1)]); }
+    else this.renderBar();
+    Broadcast.refresh();
+  },
+  step(d) { const i = this.list.indexOf(this.active); this.activate(this.list[(i + d + this.list.length) % this.list.length]); },
+  renderBar() {
+    const bar = clear($('#tabbar'));
+    bar.classList.toggle('single', this.list.length === 1);
+    for (const t of this.list) {
+      const ov = t === this.overview;
+      const el = h('div', {class: `tab${t === this.active ? ' active' : ''}${ov ? ' overview' : ''}${t.offline ? ' offline' : ''}${t.loading ? ' loading' : ''}`,
+        title: ov ? 'Übersicht' : `${t.title}\n${t.subtitle()}`, onclick: () => this.activate(t),
+        onauxclick: e => { if (e.button === 1) this.close(t); }},
+        ov ? ico('home') : h('img', {class: 'ti', src: connIconUrl(t.conn)}),
+        ov ? null : h('span', {class: 'tt'}, t.title),
+        ov ? null : h('button', {class: 'tx', title: 'Tab schließen (Strg+Umschalt+W)', onclick: e => { e.stopPropagation(); this.close(t); }}, ico('x')));
+      bar.append(el);
+    }
+  },
+};
+
+function updateOverview() {
+  const p = clear(Tabs.overview.pane);
+  const n = Tree.selectedNode();
+  if (!n) {
+    p.append(statusPage({icon: tileUrl('server', accentColor()), title: 'Verbindungsmanager',
+      text: `${connections().length} gespeicherte Verbindungen.\nLinks eine Verbindung wählen und mit Doppelklick verbinden, oder über + eine neue anlegen.`}));
+    return;
+  }
+  const btns = [];
+  if (n.type !== 'folder') btns.push({label: 'Verbinden', kind: 'suggested', action: () => App.connect(n)});
+  if (['ssh', 'sftp'].includes(n.type)) btns.push({label: 'Dateien', action: () => App.openFiles(n)});
+  btns.push({label: 'Bearbeiten', action: () => App.edit()});
+  p.append(statusPage({icon: n.type === 'folder' ? svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n)) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns}));
+}
+
+// ---------- Programm ----------
+const App = {
+  immersiveTab: null,
+  async connect(conn, forceWindow = false) {
+    if (!conn || conn.type === 'folder') return;
+    const t = conn.type;
+    if (t === 'ssh') return Tabs.add(new SshTab(conn));
+    if (t === 'sftp') return Tabs.add(new SftpTab(conn));
+    if (t === 'web') return Tabs.add(new WebTab(conn));
+    if (t === 'teamviewer') return Tabs.add(new ExtTab(conn, null));
+    if (t === 'rdp' || t === 'vnc') {
+      let pw = null;
+      try { if (!await withUnlock(() => invoke('secret_has', {id: conn.id}))) {
+        pw = await promptBox(`Passwort für ${conn.name}`, `${conn.user || 'Benutzer'} @ ${conn.host}`, {password: true, okLabel: 'Verbinden'});
+        if (pw === null) return;
+      } } catch (e) { return toast(String(e)); }
+      const embedded = t === 'rdp' ? S.settings.rdpEmbedded !== false : S.settings.vncEmbedded !== false;
+      return Tabs.add(embedded && !forceWindow ? new GuacTab(conn, pw) : new ExtTab(conn, pw));
+    }
+  },
+  openExternal(conn, pw) { Tabs.add(new ExtTab(conn, pw)); },
+  openFiles(conn) { Tabs.add(new SftpTab(Object.assign({}, conn, {type: 'sftp'}))); },
+  connectSelected() { const n = Tree.selectedNode(); if (n) this.connect(n); },
+  newConnection(kind) {
+    const folder = Tree.targetFolder();
+    itemDialog(null, kind, folder === S.data ? null : Tree.colorOf(folder), async (result, pw) => {
+      folder.children = folder.children || [];
+      folder.children.push(result);
+      if (folder !== S.data) S.expanded.add(nodeKey(folder));
+      if (pw && result.type !== 'folder') await withUnlock(() => invoke('secret_set', {id: result.id, label: result.name, value: pw}));
+      await saveData();
+      S.selected = nodeKey(result); renderTree(); updateOverview();
+    });
+  },
+  edit() {
+    const f = S.selected && findNode(S.selected);
+    if (!f) return;
+    const parentColor = f.parent && f.parent !== S.data ? Tree.colorOf(f.parent) : null;
+    itemDialog(f.node, null, parentColor, async (result, pw, forget) => {
+      const parent = f.parent || S.data;
+      if (f.node.type === 'folder') { Object.assign(f.node, result); for (const k of ['icon', 'color']) if (!result[k]) delete f.node[k]; }
+      else {
+        parent.children[parent.children.indexOf(f.node)] = result;
+        if (forget) await withUnlock(() => invoke('secret_clear', {id: result.id}));
+        if (pw) await withUnlock(() => invoke('secret_set', {id: result.id, label: result.name, value: pw}));
+      }
+      // offene SSH-Tabs dieser Verbindung: Dateibereich sofort anpassen
+      for (const t of Tabs.list) if (t.setFiles && t.conn.id === result.id) {
+        if (result.sftpPanel) t.conn.sftpPanel = result.sftpPanel; else delete t.conn.sftpPanel;
+        t.setFiles(t.wantsFiles());
+      }
+      await saveData();
+      S.selected = nodeKey(f.node.type === 'folder' ? f.node : result);
+      renderTree(); updateOverview();
+    });
+  },
+  async duplicate() {
+    const f = S.selected && findNode(S.selected);
+    if (!f || f.node.type === 'folder') return;
+    const copy = JSON.parse(JSON.stringify(f.node));
+    copy.id = uid(); copy.name = f.node.name + ' (Kopie)';
+    const parent = f.parent || S.data;
+    parent.children.splice(parent.children.indexOf(f.node) + 1, 0, copy);
+    try {
+      for (const [src, dst] of [[f.node.id, copy.id], ['key:' + f.node.id, 'key:' + copy.id]]) {
+        const v = await withUnlock(() => invoke('secret_get', {id: src}));
+        if (v) await withUnlock(() => invoke('secret_set', {id: dst, label: copy.name, value: v}));
+      }
+    } catch (e) { toast(String(e)); }
+    await saveData(); S.selected = copy.id; renderTree(); updateOverview();
+  },
+  async remove() {
+    const f = S.selected && findNode(S.selected);
+    if (!f) return;
+    const n = f.node, cnt = n.type === 'folder' ? connections(n).length : 0;
+    if (!await confirmBox(`„${n.name}“ löschen?`, n.type === 'folder' ? `Der Ordner und ${cnt} Verbindung(en) darin werden gelöscht, samt gespeicherten Passwörtern.` : 'Die Verbindung und ihr gespeichertes Passwort werden gelöscht.', 'Löschen', true)) return;
+    const gone = n.type === 'folder' ? connections(n) : [n];
+    for (const c of gone) {
+      try { await withUnlock(() => invoke('secret_clear', {id: c.id})); await withUnlock(() => invoke('secret_clear', {id: 'key:' + c.id})); } catch {}
+    }
+    const parent = f.parent || S.data;
+    parent.children.splice(parent.children.indexOf(n), 1);
+    S.selected = null;
+    await saveData(); renderTree(); updateOverview();
+  },
+
+  // --- Layout ---
+  applyLayout() {
+    document.body.classList.toggle('autohide', !!S.settings.autohide);
+    document.documentElement.style.setProperty('--sidebar-w', (S.settings.sidebarWidth || 300) + 'px');
+    if (!S.settings.autohide) document.body.classList.remove('side-open');
+    this.relayout();
+  },
+  relayout() { setTimeout(() => { const t = Tabs.active; if (t && t.sendBounds) t.sendBounds(); if (t && t.refit) t.refit(); }, 180); },
+  setSidebarWidth(w) {
+    w = Math.max(200, Math.min(700, Math.min(w, innerWidth - 320)));
+    S.settings.sidebarWidth = Math.round(w);
+    document.documentElement.style.setProperty('--sidebar-w', S.settings.sidebarWidth + 'px');
+    this.relayout();
+  },
+  toggleSidebar() {
+    if (S.settings.autohide) document.body.classList.toggle('side-open');
+    else document.body.classList.toggle('side-hidden');
+    this.relayout();
+  },
+  hideSidebar() { document.body.classList.remove('side-open'); },
+  applyTermPrefs() { for (const t of Tabs.list) if (t.applyPrefs) t.applyPrefs(); },
+
+  // --- Vollbild für RDP/VNC im Tab ---
+  async enterImmersive(tab) {
+    this.immersiveTab = tab;
+    document.body.classList.add('immersive');
+    $('#immersive-title').textContent = tab.title;
+    try { await TAURI.window.getCurrentWindow().setFullscreen(true); } catch {}
+    toast('Vollbild verlassen: Strg+Alt+Enter oder Maus an den oberen Rand', 3500);
+    setTimeout(() => tab.onResize && tab.onResize(), 300);
+  },
+  async leaveImmersive() {
+    const tab = this.immersiveTab;
+    this.immersiveTab = null;
+    document.body.classList.remove('immersive');
+    try { await TAURI.window.getCurrentWindow().setFullscreen(false); } catch {}
+    setTimeout(() => tab && tab.onResize && tab.onResize(), 300);
+  },
+  toggleImmersive(tab) { this.immersiveTab ? this.leaveImmersive() : this.enterImmersive(tab); },
+
+  menu() {
+    popupMenu($('#menu-btn'), [
+      {label: 'Einstellungen', key: 'Strg+,', action: () => openPreferences()},
+      '-',
+      {label: 'Tastenkürzel', action: shortcutsDialog},
+      {label: 'Über', action: aboutDialog},
+    ]);
+  },
+  addMenu() {
+    popupMenu($('#add-btn'), [
+      {label: 'Neue SSH-Verbindung', icon: 'plus', key: 'Strg+Umschalt+N', action: () => this.newConnection('ssh')},
+      {label: 'Neue RDP-Verbindung', icon: 'plus', key: 'Strg+Umschalt+R', action: () => this.newConnection('rdp')},
+      {label: 'Neue VNC-Verbindung', icon: 'plus', action: () => this.newConnection('vnc')},
+      {label: 'Neue SFTP-Verbindung', icon: 'plus', action: () => this.newConnection('sftp')},
+      {label: 'Neue TeamViewer-Verbindung', icon: 'plus', action: () => this.newConnection('teamviewer')},
+      {label: 'Neue Web-Oberfläche', icon: 'plus', action: () => this.newConnection('web')},
+      '-',
+      {label: 'Neuer Ordner', icon: 'folderplus', action: () => this.newConnection('folder')},
+    ]);
+    const r = $('#add-btn').getBoundingClientRect();
+    const pop = document.querySelector('.popover:last-of-type');
+    if (pop) pop.style.left = r.left + 'px';
+  },
+};
+
+// ---------- Fenster ohne Titelleiste ----------
+// Die Kopfleiste übernimmt Verschieben (ziehen) und Maximieren (Doppelklick).
+// Linux/Windows: eigene Fensterknöpfe rechts wie in einer GTK-Kopfleiste;
+// macOS: die Ampelknöpfe des Systems bleiben links erhalten.
+const Win = {
+  w: null,
+  init() {
+    this.w = TAURI.window.getCurrentWindow();
+    const mac = S.platform === 'macos', wc = $('#wc');
+    document.body.classList.toggle('mac', mac);
+    if (mac) { wc.className = 'wc-native'; clear(wc); $('#wc-left').append(wc); }
+    else {
+      $('.wc-min', wc).append(ico('winmin')); $('.wc-max', wc).append(ico('winmax')); $('.wc-close', wc).append(ico('x'));
+      $('.wc-close', wc).onclick = () => this.w.close();
+      $('.wc-min', wc).onclick = () => this.w.minimize();
+      $('.wc-max', wc).onclick = () => this.w.toggleMaximize();
+      $('#wc-right').append(wc);
+      for (const d of document.querySelectorAll('#resize > div'))
+        d.addEventListener('mousedown', e => { if (e.button === 0) { e.preventDefault(); this.w.startResizeDragging(d.dataset.d); } });
+    }
+    for (const el of [$('#side-head'), $('#header'), $('#tabbar')]) {
+      el.addEventListener('mousedown', e => {
+        if (e.button !== 0 || e.target.closest('button, input, select, .tab, #wc')) return;
+        e.preventDefault();
+        if (e.detail === 2) this.w.toggleMaximize(); else this.w.startDragging();
+      });
+    }
+    const upd = async () => {
+      let m = false; try { m = await this.w.isMaximized(); } catch {}
+      document.body.classList.toggle('maximized', m);
+      const b = $('.wc-max', wc);
+      if (b) { clear(b).append(ico(m ? 'winrestore' : 'winmax')); b.title = m ? 'Wiederherstellen' : 'Maximieren'; }
+    };
+    this.w.onResized(upd); upd();
+    this.w.onFocusChanged(({payload}) => document.body.classList.toggle('blurred', !payload));
+  },
+};
+
+// ---------- Tastenkürzel ----------
+document.addEventListener('keydown', e => {
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.closest('.xterm');
+  const inModal = !!document.querySelector('.modal-back');
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.altKey && k === 'Enter' && Tabs.active && Tabs.active.kind === 'guac') { e.preventDefault(); App.toggleImmersive(Tabs.active); return; }
+  if (k === 'F11' && Tabs.active && Tabs.active.kind === 'guac') { e.preventDefault(); App.toggleImmersive(Tabs.active); return; }
+  if (inModal) return;
+  if (ctrl && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); App.newConnection('ssh'); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyR') { e.preventDefault(); App.newConnection('rdp'); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }
+  else if (ctrl && e.code === 'Comma') { e.preventDefault(); openPreferences(); }
+  else if (ctrl && k === 'PageDown') { e.preventDefault(); Tabs.step(1); }
+  else if (ctrl && k === 'PageUp') { e.preventDefault(); Tabs.step(-1); }
+  else if (ctrl && k === 'Enter' && !inField) { e.preventDefault(); App.connectSelected(); }
+  else if (k === 'F9') { e.preventDefault(); App.toggleSidebar(); }
+  else if (!inField && document.activeElement && document.activeElement.closest('#sidebar')) {
+    if (k === 'Delete') { e.preventDefault(); App.remove(); }
+    else if (k === 'F2') { e.preventDefault(); App.edit(); }
+    else if (k === 'Enter') { e.preventDefault(); App.connectSelected(); }
+  }
+}, true);
+
+// ---------- Start ----------
+async function init() {
+  const st = await invoke('load_state');
+  Object.assign(S, {data: st.data, settings: st.settings || {}, customThemes: st.customThemes || {}, platform: st.platform,
+    rounded: !!st.rounded, configDir: st.configDir, vault: st.vault, bitwarden: st.bitwarden, teamviewer: st.teamviewer, version: st.version, iconNames: st.icons || []});
+  // Einstellung der bisherigen Version übernehmen („Monospace 11“)
+  if (S.settings.terminalFont && !S.settings.terminalFontFamily) {
+    const m = S.settings.terminalFont.match(/^(.*?)\s+(\d+)$/);
+    S.settings.terminalFontFamily = m ? m[1] : S.settings.terminalFont;
+    if (m) S.settings.terminalFontSize = +m[2];
+  }
+  for (const n of S.iconNames) S.icons[n] = await invoke('icon_url', {name: n});
+  applyTheme();
+
+  document.documentElement.classList.toggle('rounded', S.rounded);
+  Win.init();
+  $('#add-btn').append(ico('plus')); $('#btn-connect').append(ico('play')); $('#btn-edit').append(ico('edit'));
+  $('#btn-delete').append(ico('trash')); $('#sidebar-btn').append(ico('sidebar')); $('#bc-btn').append(ico('keyboard'));
+  $('#menu-btn').append(ico('dots'));
+  $('#add-btn').onclick = () => App.addMenu();
+  $('#btn-connect').onclick = () => App.connectSelected();
+  $('#btn-edit').onclick = () => App.edit();
+  $('#btn-delete').onclick = () => App.remove();
+  $('#sidebar-btn').onclick = () => App.toggleSidebar();
+  $('#menu-btn').onclick = () => App.menu();
+  $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
+  $('#vault-btn').onclick = async () => {
+    if (S.vault.unlocked) { S.vault = await invoke('vault_lock'); updateVaultButton(); toast('Tresor gesperrt', 2000); }
+    else unlockVault();
+  };
+  $('#immersive-exit').onclick = () => App.leaveImmersive();
+  document.addEventListener('mousemove', e => {
+    if (document.body.classList.contains('immersive')) $('#immersive-bar').classList.toggle('show', e.clientY < 8 || $('#immersive-bar').matches(':hover'));
+    if (S.settings.autohide && !document.body.classList.contains('immersive')) {
+      if (e.clientX <= 12) { clearTimeout(App.hideT); document.body.classList.add('side-open'); }
+      else if (document.body.classList.contains('side-open') && e.clientX > $('#sidebar').offsetWidth && !overlayCount && !App.dragging) {
+        clearTimeout(App.hideT); App.hideT = setTimeout(() => App.hideSidebar(), 300);
+      } else if (e.clientX <= $('#sidebar').offsetWidth) clearTimeout(App.hideT);
+    }
+  });
+  // Seitenleiste in der Breite ziehen; Doppelklick = Standardbreite
+  const grip = $('#grip');
+  grip.addEventListener('mousedown', e => {
+    e.preventDefault(); App.dragging = true; grip.classList.add('drag');
+    const mv = ev => App.setSidebarWidth(ev.clientX);
+    const up = () => { App.dragging = false; grip.classList.remove('drag'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); saveSettings(); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+  grip.addEventListener('dblclick', () => { App.setSidebarWidth(300); saveSettings(); });
+  addEventListener('resize', () => App.relayout());
+  document.addEventListener('vaultchange', () => {});
+
+  // oberste Ordner aufgeklappt anzeigen
+  for (const c of S.data.children || []) if (c.type === 'folder') S.expanded.add(nodeKey(c));
+  Tabs.init();
+  App.applyLayout();
+  renderTree(); updateOverview(); updateVaultButton(); Broadcast.refresh();
+  document.addEventListener('themechange', () => { renderTree(); Tabs.renderBar(); updateOverview(); });
+}
+init().catch(e => { document.body.innerHTML = `<pre style="padding:20px">Start fehlgeschlagen:\n${e}</pre>`; });

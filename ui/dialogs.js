@@ -1,0 +1,449 @@
+'use strict';
+// Dialoge, Menüs, Rückfragen, Verbindungsdialog, Import/Export
+
+// ---------- Dialog-Grundgerüst ----------
+const modalStack = [];   // nur der oberste Dialog reagiert auf Enter/Escape
+function openModal({title, body, buttons = [], cls = '', onClose, closeButton = true, alert = false}) {
+  overlayOpened();
+  const back = h('div', {class: 'modal-back'});
+  const foot = buttons.length ? h('div', {class: 'mfoot'}) : null;
+  const box = h('div', {class: `modal ${alert ? 'alert' : ''} ${cls}`, role: 'dialog'},
+    h('div', {class: 'mhead'}, h('h2', {}, title || ''),
+      closeButton ? h('button', {class: 'icon', title: 'Schließen', onclick: () => close(null)}, ico('x')) : null),
+    h('div', {class: 'mbody'}, body), foot);
+  let closed = false;
+  function close(result) {
+    if (closed) return; closed = true;
+    back.remove(); overlayClosed();
+    document.removeEventListener('keydown', onKey, true);
+    const i = modalStack.indexOf(box); if (i >= 0) modalStack.splice(i, 1);
+    onClose && onClose(result);
+  }
+  for (const b of buttons) {
+    const btn = h('button', {class: b.kind || '', onclick: async () => {
+      if (b.action) { const r = await b.action(); if (r === false) return; close(r === undefined ? b.value : r); }
+      else close(b.value);
+    }}, b.label);
+    if (b.default) btn.dataset.default = '1';
+    foot.append(btn);
+  }
+  function onKey(e) {
+    if (modalStack[modalStack.length - 1] !== box) return;
+    if (e.key === 'Escape') { e.stopPropagation(); close(null); }
+    if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA') {
+      const d = foot && foot.querySelector('[data-default]');
+      if (d && document.activeElement && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); d.click(); }
+    }
+  }
+  document.addEventListener('keydown', onKey, true);
+  modalStack.push(box);
+  back.append(box);
+  back.addEventListener('mousedown', e => { if (e.target === back) close(null); });
+  $('#overlays').append(back);
+  setTimeout(() => { const f = box.querySelector('input:not([type=checkbox]):not([type=color]),select,textarea'); (f || box).focus(); }, 30);
+  return {close, box};
+}
+function alertBox(title, text) {
+  return new Promise(res => openModal({title, alert: true, body: h('p', {}, text),
+    buttons: [{label: 'OK', kind: 'suggested', value: true, default: true}], onClose: () => res()}));
+}
+function confirmBox(title, text, okLabel = 'OK', destructive = false) {
+  return new Promise(res => openModal({title, alert: true, body: h('p', {}, text), onClose: r => res(!!r),
+    buttons: [{label: 'Abbrechen', value: false}, {label: okLabel, kind: destructive ? 'destructive' : 'suggested', value: true, default: true}]}));
+}
+function promptBox(title, text, {value = '', password = false, okLabel = 'OK', placeholder = ''} = {}) {
+  const inp = h('input', {type: password ? 'password' : 'text', value, placeholder});
+  return new Promise(res => openModal({title, alert: true, body: h('div', {}, text ? h('p', {}, text) : null, inp),
+    onClose: r => res(r === null || r === undefined ? null : r),
+    buttons: [{label: 'Abbrechen', value: null}, {label: okLabel, kind: 'suggested', default: true, action: () => inp.value}]}));
+}
+
+// ---------- Menüs ----------
+function popupMenu(anchor, items, {x, y} = {}) {
+  overlayOpened();
+  const pop = h('div', {class: 'popover'});
+  for (const it of items) {
+    if (it === '-') { pop.append(h('hr')); continue; }
+    if (!it) continue;
+    pop.append(h('div', {class: 'mi', onclick: () => { close(); it.action(); }},
+      it.icon ? ico(it.icon) : null, it.label, it.key ? h('span', {class: 'k'}, it.key) : null));
+  }
+  document.body.append(pop);
+  const r = anchor ? anchor.getBoundingClientRect() : {left: x, bottom: y, right: x};
+  let left = anchor ? r.right - pop.offsetWidth : x, top = anchor ? r.bottom + 4 : y;
+  left = Math.max(4, Math.min(left, innerWidth - pop.offsetWidth - 4));
+  top = Math.max(4, Math.min(top, innerHeight - pop.offsetHeight - 4));
+  Object.assign(pop.style, {left: left + 'px', top: top + 'px'});
+  let closed = false;
+  function close() { if (closed) return; closed = true; pop.remove(); overlayClosed(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); }
+  const outside = e => { if (!pop.contains(e.target)) close(); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc, true); });
+  return {close, el: pop};
+}
+function popoverPanel(anchor, content) {
+  overlayOpened();
+  const pop = h('div', {class: 'popover', style: {padding: '12px'}}, content);
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect();
+  Object.assign(pop.style, {left: Math.max(4, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 4)) + 'px', top: (r.bottom + 4) + 'px'});
+  let closed = false;
+  function close() { if (closed) return; closed = true; pop.remove(); overlayClosed(); document.removeEventListener('mousedown', outside, true); }
+  const outside = e => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('mousedown', outside, true));
+  return {close, el: pop};
+}
+
+// ---------- Formular-Bausteine ----------
+function row(title, subtitle, ...right) {
+  return h('div', {class: 'row'}, h('div', {class: 'label'}, h('div', {class: 't'}, title),
+    subtitle ? h('div', {class: 's'}, subtitle) : null), ...right);
+}
+function switchEl(checked, onchange, disabled = false) {
+  const inp = h('input', {type: 'checkbox', checked, disabled, onchange: () => onchange(inp.checked)});
+  return h('label', {class: 'switch'}, inp, h('span'));
+}
+function group(title, desc, ...rows) {
+  return h('div', {class: 'group'}, title ? h('h3', {}, title) : null, desc ? h('p', {class: 'desc'}, desc) : null,
+    h('div', {class: 'rows'}, ...rows));
+}
+function selectEl(options, value, onchange) {
+  const s = h('select', {onchange: () => onchange(s.value)},
+    ...options.map(([v, l]) => h('option', {value: v, selected: v === value}, l)));
+  return s;
+}
+function pwPair(placeholder1 = 'Neues Masterpasswort (mind. 8 Zeichen)') {
+  const a = h('input', {type: 'password', placeholder: placeholder1});
+  const b = h('input', {type: 'password', placeholder: 'Wiederholen'});
+  return {a, b, el: h('div', {style: {display: 'grid', gap: '8px'}}, a, b)};
+}
+
+// ---------- Tresor ----------
+let unlocking = null;
+function unlockVault(error) {
+  if (unlocking && !error) return unlocking;
+  unlocking = new Promise(res => {
+    const inp = h('input', {type: 'password', placeholder: 'Masterpasswort'});
+    const msg = h('p', {}, error || 'Masterpasswort für deine Zugangsdaten eingeben.');
+    openModal({title: 'Tresor entsperren', alert: true, body: h('div', {}, msg, inp),
+      onClose: r => { if (r !== 'retry') { unlocking = null; res(!!r); } },
+      buttons: [{label: 'Abbrechen', value: false}, {label: 'Entsperren', kind: 'suggested', default: true, action: async () => {
+        try { S.vault = await invoke('vault_unlock', {password: inp.value}); updateVaultButton(); return true; }
+        catch (e) { msg.textContent = e + ' Bitte erneut versuchen.'; inp.value = ''; inp.focus(); return false; }
+      }}]});
+  });
+  return unlocking;
+}
+async function withUnlock(fn) {
+  for (let i = 0; i < 5; i++) {
+    try { return await fn(); }
+    catch (e) {
+      if (String(e).includes('VAULT_LOCKED')) {
+        if (!await unlockVault()) throw 'Tresor gesperrt – abgebrochen.';
+      } else throw e;
+    }
+  }
+}
+function updateVaultButton() {
+  const b = $('#vault-btn');
+  b.classList.toggle('hidden', S.vault.backend !== 'vault');
+  clear(b).append(ico(S.vault.unlocked ? 'unlock' : 'lock'));
+  b.title = S.vault.unlocked ? `Tresor entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''} – klicken zum Sperren`
+                             : 'Tresor gesperrt – klicken zum Entsperren';
+  document.dispatchEvent(new CustomEvent('vaultchange'));
+}
+listen('vault-changed', e => { S.vault = e.payload; updateVaultButton(); toast('Tresor automatisch gesperrt'); });
+
+// ---------- Host-Key ----------
+function hostKeyDialog(ev) {
+  const entry = ev.port === 22 ? ev.host : `[${ev.host}]:${ev.port}`;
+  return confirmBox('Unbekannter Host',
+    `Mit ${entry} wurde noch nie verbunden.\n\n${ev.algorithm}\n${ev.fingerprint}\n\n` +
+    'Dem Host vertrauen und den Schlüssel in ~/.ssh/known_hosts speichern?', 'Vertrauen und verbinden');
+}
+
+// ---------- Verbindungsdialog ----------
+function itemDialog(node, kind, parentColor, onSave) {
+  const editing = !!node;
+  const isFolder = editing ? node.type === 'folder' : kind === 'folder';
+  const d = editing ? JSON.parse(JSON.stringify(node)) :
+    isFolder ? {type: 'folder', name: '', children: []} :
+    {type: kind, id: uid(), name: '', host: '', port: DEFAULT_PORTS[kind], user: '', keyMode: 'none', key: '', domain: ''};
+  if (!isFolder && !d.keyMode) d.keyMode = d.key ? 'file' : 'none';
+  let icon = d.icon || null, color = d.color || null, hasPw = false, keyInfo = {has: false};
+
+  const name = h('input', {value: d.name || '', placeholder: 'Name'});
+  const typeSel = selectEl(TYPES, d.type, () => { if (+port.value === DEFAULT_PORTS[lastType]) port.value = DEFAULT_PORTS[typeSel.value]; lastType = typeSel.value; update(); });
+  let lastType = d.type;
+  const host = h('input', {value: d.host || ''});
+  const port = h('input', {type: 'number', min: 1, max: 65535, value: d.port || DEFAULT_PORTS[d.type] || 22, style: {maxWidth: '120px'}});
+  const user = h('input', {value: d.user || ''});
+  const domain = h('input', {value: d.domain || ''});
+  const pw = h('input', {type: 'password', placeholder: 'Leer lassen = nicht speichern'});
+  const forget = h('input', {type: 'checkbox'});
+  const forgetRow = row('Gespeichertes Passwort löschen', null, h('label', {class: 'switch'}, forget, h('span')));
+  const hostRow = row('Host oder IP', null, host), portRow = row('Port', null, port), userRow = row('Benutzer', null, user);
+  const domainRow = row('Domäne (optional)', null, domain), pwRow = row('Passwort', null, pw);
+  const credDesc = h('p', {class: 'desc'});
+
+  // --- Dateibereich (SFTP) neben dem SSH-Terminal, je Verbindung ---
+  const sftpSel = selectEl([['', 'Wie in den Einstellungen'], ['on', 'Immer öffnen'], ['off', 'Nie öffnen']], d.sftpPanel || '', () => {});
+  const sftpGroup = h('div', {class: 'group'}, h('h3', {}, 'Dateien (SFTP)'),
+    h('p', {class: 'desc'}, `Standard laut Einstellungen: ${S.settings.sftpWithSsh !== false ? 'an' : 'aus'}. Hier für diese Verbindung festlegen.`),
+    h('div', {class: 'rows'}, row('SFTP-Dateibereich parallel öffnen', 'Neben dem Terminal, über dieselbe Anmeldung', sftpSel)));
+
+  // --- SSH-Schlüssel ---
+  const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
+  const keyFile = h('input', {value: d.key || '', placeholder: '~/.ssh/id_ed25519'});
+  const browse = h('button', {onclick: async () => { const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'}); if (f) keyFile.value = f; }}, 'Durchsuchen …');
+  const keyFileRow = row('Schlüsseldatei', null, keyFile, browse);
+  const keyStatus = row('Eingebetteter Schlüssel', 'Kein Schlüssel gespeichert');
+  const keyActions = h('div', {class: 'row', style: {flexWrap: 'wrap', gap: '6px'}});
+  const bwStatus = row('Bitwarden-Agent', '');
+  let bwSelected = d.agentKey || '';
+  const bwSel = h('select', {onchange: () => { bwSelected = bwSel.value; }});
+  const bwRow = row('Schlüssel aus Bitwarden', 'Leer = alle Schlüssel des Agenten anbieten', bwSel);
+  const keysGroup = h('div', {class: 'group'}, h('h3', {}, 'SSH-Schlüssel'), h('p', {class: 'desc', id: 'keydesc'}),
+    h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), keyFileRow, keyStatus, keyActions, bwStatus, bwRow));
+
+  async function refreshKey() {
+    try { keyInfo = await withUnlock(() => invoke('key_info', {id: d.id})); } catch { keyInfo = {has: false}; }
+    const s = keyStatus.querySelector('.s');
+    s.textContent = keyInfo.has ? `${keyInfo.type || 'Schlüssel'}${keyInfo.encrypted ? ' (mit Passphrase)' : ''} · ${keyInfo.fingerprint || 'Fingerabdruck nach Eingabe der Passphrase'}` : 'Kein Schlüssel gespeichert';
+    clear(keyActions).append(
+      h('button', {onclick: genKey}, 'Neu erzeugen (Ed25519)'),
+      h('button', {onclick: importKeyFile}, 'Aus Datei importieren …'),
+      h('button', {onclick: pasteKey}, 'Einfügen …'),
+      keyInfo.has && keyInfo.public ? h('button', {onclick: () => showPublic(keyInfo.public)}, 'Öffentlichen Schlüssel zeigen') : null,
+      keyInfo.has ? h('button', {onclick: exportKey}, 'Speichern unter …') : null,
+      keyInfo.has ? h('button', {class: 'destructive', onclick: removeKey}, 'Entfernen') : null);
+  }
+  const label = () => name.value.trim() || host.value.trim() || 'Verbindung';
+  async function genKey() {
+    if (keyInfo.has && !await confirmBox('Schlüssel ersetzen?', 'Der vorhandene eingebettete Schlüssel wird überschrieben.', 'Ersetzen', true)) return;
+    try {
+      const info = await withUnlock(() => invoke('key_generate', {id: d.id, label: label(), comment: `${user.value || 'user'}@verbindungsmanager`}));
+      await refreshKey(); showPublic(info.public);
+    } catch (e) { alertBox('Fehler', String(e)); }
+  }
+  async function importKeyFile() {
+    const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'});
+    if (!f) return;
+    try { await withUnlock(() => invoke('key_import', {id: d.id, label: label(), path: f})); await refreshKey(); toast('Schlüssel übernommen'); }
+    catch (e) { alertBox('Schlüssel nicht übernommen', String(e)); }
+  }
+  async function pasteKey() {
+    const ta = h('textarea', {rows: 10, class: 'mono', placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----'});
+    openModal({title: 'Privaten Schlüssel einfügen', cls: 'mid', body: ta, buttons: [{label: 'Abbrechen'}, {label: 'Übernehmen', kind: 'suggested', action: async () => {
+      try { await withUnlock(() => invoke('key_import', {id: d.id, label: label(), text: ta.value})); await refreshKey(); toast('Schlüssel übernommen'); }
+      catch (e) { alertBox('Schlüssel nicht übernommen', String(e)); return false; }
+    }}]});
+  }
+  function showPublic(pub) {
+    if (!pub) return;
+    openModal({title: 'Öffentlicher Schlüssel', cls: 'mid', body: h('div', {}, h('p', {}, 'Diesen öffentlichen Schlüssel auf dem Server in ~/.ssh/authorized_keys eintragen:'),
+      h('textarea', {class: 'mono', rows: 4, readOnly: true, value: pub})),
+      buttons: [{label: 'Schließen'}, {label: 'Kopieren', kind: 'suggested', action: async () => { await clip.writeText(pub); toast('Öffentlicher Schlüssel kopiert'); }}]});
+  }
+  async function exportKey() {
+    const f = await dlg.save({defaultPath: 'id_verbindungsmanager'});
+    if (!f) return;
+    try { await withUnlock(() => invoke('key_export', {id: d.id, path: f})); toast('Gespeichert: ' + f); }
+    catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); }
+  }
+  async function removeKey() {
+    if (!await confirmBox('Schlüssel entfernen?', 'Der eingebettete Schlüssel wird aus dem Speicher für Zugangsdaten gelöscht.', 'Entfernen', true)) return;
+    await withUnlock(() => invoke('key_clear', {id: d.id})); refreshKey();
+  }
+  async function refreshBitwarden() {
+    const s = bwStatus.querySelector('.s');
+    clear(bwSel).append(h('option', {value: ''}, 'Alle Schlüssel'));
+    try {
+      const keys = await invoke('agent_list', {source: 'bitwarden'});
+      bwStatus.querySelector('.t').textContent = 'Bitwarden-Agent bereit';
+      s.textContent = keys.length ? `${keys.length} Schlüssel` : 'Noch keine SSH-Schlüssel im Tresor';
+      for (const k of keys) bwSel.append(h('option', {value: k.key, selected: k.key.split(' ').slice(0, 2).join(' ') === bwSelected.split(' ').slice(0, 2).join(' ')}, `${k.comment || 'Schlüssel'} · ${k.fingerprint}`));
+    } catch (e) {
+      bwStatus.querySelector('.t').textContent = 'Bitwarden-Agent nicht gefunden';
+      s.textContent = String(e);
+    }
+  }
+
+  // --- Darstellung ---
+  const iconGrid = h('div', {class: 'icon-grid'});
+  const colorRow = h('div', {class: 'icon-grid'});
+  function renderLook() {
+    const c = color || parentColor || accentColor();
+    clear(iconGrid).append(h('button', {class: !icon ? 'sel' : '', title: 'Standard', onclick: () => { icon = null; renderLook(); }},
+      h('img', {src: svgUrl(isFolder ? 'folder' : typeSel.value, c)})));
+    for (const [k, l] of ICON_CHOICES) iconGrid.append(h('button', {class: icon === k ? 'sel' : '', title: l, onclick: () => { icon = k; renderLook(); }}, h('img', {src: svgUrl(k, c)})));
+    for (const n of S.iconNames) iconGrid.append(h('button', {class: icon === 'custom:' + n ? 'sel' : '', title: n, onclick: () => { icon = 'custom:' + n; renderLook(); }}, h('img', {src: S.icons[n]})));
+    iconGrid.append(h('button', {title: 'Eigenes Bild hinzufügen …', onclick: addIcon}, ico('plus')));
+    clear(colorRow).append(h('button', {class: 'swatch ' + (!color ? 'sel' : ''), title: 'Standard', style: {background: `linear-gradient(135deg, ${parentColor || accentColor()} 50%, transparent 50%)`}, onclick: () => { color = null; renderLook(); }}));
+    for (const [hex, l] of COLOR_CHOICES) colorRow.append(h('button', {class: 'swatch ' + (color === hex ? 'sel' : ''), title: l, style: {background: hex}, onclick: () => { color = hex; renderLook(); }}));
+  }
+  async function addIcon() {
+    const f = await dlg.open({multiple: false, filters: [{name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico']}]});
+    if (!f) return;
+    try { const n = await invoke('icon_add', {path: f}); S.iconNames.push(n); S.icons[n] = await invoke('icon_url', {name: n}); icon = 'custom:' + n; renderLook(); }
+    catch (e) { alertBox('Bild nicht übernommen', String(e)); }
+  }
+
+  function update() {
+    if (isFolder) return;
+    const k = typeSel.value, tv = k === 'teamviewer', web = k === 'web';
+    hostRow.querySelector('.t').textContent = tv ? 'TeamViewer-ID' : web ? 'Adresse (z. B. https://192.168.1.10:8006)' : 'Host oder IP';
+    portRow.classList.toggle('hidden', tv || web);
+    userRow.classList.toggle('hidden', tv);
+    userRow.querySelector('.t').textContent = k === 'vnc' ? 'Benutzer (meist leer)' : web ? 'Benutzer (wird beim Anmelden eingetragen, optional)' : 'Benutzer';
+    domainRow.classList.toggle('hidden', k !== 'rdp');
+    keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k));
+    sftpGroup.classList.toggle('hidden', k !== 'ssh');
+    const m = keyMode.value;
+    keyFileRow.classList.toggle('hidden', m !== 'file');
+    keyStatus.classList.toggle('hidden', m !== 'embedded'); keyActions.classList.toggle('hidden', m !== 'embedded');
+    bwStatus.classList.toggle('hidden', m !== 'bitwarden'); bwRow.classList.toggle('hidden', m !== 'bitwarden');
+    pwRow.querySelector('.t').textContent = ['file', 'embedded'].includes(m) && ['ssh', 'sftp'].includes(k) ? 'Passwort / Passphrase' : 'Passwort';
+    keysGroup.querySelector('#keydesc').textContent = {
+      none: 'Ohne eigenen Schlüssel: zuerst der Standard-SSH-Agent (Einstellungen → Verbindungen), dann das Passwort.',
+      file: 'Eine Schlüsseldatei auf diesem Rechner, z. B. ~/.ssh/id_ed25519.',
+      embedded: 'Der Schlüssel liegt verschlüsselt im Speicher für Zugangsdaten und wandert beim Export mit (nur verschlüsselt).',
+      bitwarden: 'Der private Schlüssel bleibt in deinem Bitwarden-Tresor. Die Bitwarden-Desktop-App muss laufen und entsperrt sein.',
+    }[m];
+    if (m === 'embedded') refreshKey();
+    if (m === 'bitwarden') refreshBitwarden();
+    renderLook();
+  }
+
+  const body = h('div', {},
+    group(null, null, row('Name', null, name), isFolder ? null : row('Protokoll', null, typeSel)),
+    isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Verbindung'), h('div', {class: 'rows'}, hostRow, portRow)),
+    isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, userRow, domainRow, pwRow, forgetRow)),
+    isFolder ? null : keysGroup,
+    isFolder ? null : sftpGroup,
+    h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
+      h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Symbol'), iconGrid),
+      h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Farbe'), colorRow))));
+  forgetRow.classList.add('hidden');
+  if (editing && !isFolder) {
+    withUnlock(() => invoke('secret_has', {id: d.id})).then(has => {
+      hasPw = has;
+      if (has) { credDesc.textContent = 'Ein Passwort ist gespeichert. Leer lassen, um es zu behalten.'; forgetRow.classList.remove('hidden'); }
+    }).catch(() => {});
+  }
+  update(); renderLook();
+
+  const title = isFolder ? (editing ? 'Ordner bearbeiten' : 'Neuer Ordner') : (editing ? 'Verbindung bearbeiten' : 'Neue Verbindung');
+  openModal({title, cls: 'mid', body, buttons: [{label: 'Abbrechen'}, {label: 'Speichern', kind: 'suggested', default: true, action: async () => {
+    const nm = name.value.trim();
+    let hv = host.value.trim();
+    name.classList.toggle('error', !nm && (isFolder || !hv));
+    if (isFolder) {
+      if (!nm) return false;
+      await onSave(Object.assign(d, {name: nm, icon: icon || undefined, color: color || undefined}), null, false);
+      return;
+    }
+    const k = typeSel.value;
+    let p = +port.value || DEFAULT_PORTS[k];
+    if (k === 'teamviewer') {
+      const digits = hv.replace(/\D/g, '');
+      if (hv && (digits.length < 6 || /[^\d -]/.test(hv))) { host.classList.add('error'); toast('Die TeamViewer-ID besteht nur aus Ziffern, z. B. 123 456 789'); return false; }
+      hv = digits;
+    } else if (k === 'web') {
+      const u = normalizeWebUrl(hv);
+      if (hv && !u) { host.classList.add('error'); toast('Bitte eine gültige Adresse angeben, z. B. https://192.168.1.10:8006'); return false; }
+      hv = u || '';
+    } else {
+      const m = hv.match(/^([^:\[\]]+):(\d+)$/);
+      if (m) { hv = m[1]; p = +m[2]; }
+    }
+    host.classList.toggle('error', !hv);
+    if (!hv) return false;
+    const result = {type: k, id: d.id, name: nm || hv, host: hv, port: p, user: k === 'teamviewer' ? '' : user.value.trim()};
+    if (icon) result.icon = icon;
+    if (color) result.color = color;
+    if (k === 'rdp' && domain.value.trim()) result.domain = domain.value.trim();
+    if (k === 'ssh' || k === 'sftp') {
+      result.keyMode = keyMode.value;
+      if (keyMode.value === 'file') result.key = keyFile.value.trim();
+      if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
+    }
+    if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
+    if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
+    // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel'].includes(key)) result[key] = v;
+    try { await onSave(result, pw.value, forget.checked); }
+    catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
+  }}]});
+}
+
+// ---------- Import / Export ----------
+async function importConfig() {
+  const f = await dlg.open({multiple: false, filters: [{name: 'Verbindungsmanager (.vmexport, .json)', extensions: ['vmexport', 'json']}]});
+  if (!f) return;
+  let password = null;
+  for (;;) {
+    let res;
+    try { res = await withUnlock(() => invoke('import_file', {path: f, password})); }
+    catch (e) {
+      if (String(e).includes('Exportpasswort')) { password = await promptBox('Exportpasswort', `${e}\nBitte erneut eingeben.`, {password: true}); if (password === null) return; continue; }
+      return alertBox('Import fehlgeschlagen', String(e));
+    }
+    if (res.needsPassword) {
+      password = await promptBox('Exportpasswort', 'Die Datei enthält verschlüsselte Passwörter und Schlüssel. Exportpasswort eingeben (leer lassen: ohne Zugangsdaten importieren).', {password: true});
+      if (password === null) return;
+      if (password === '') res = await invoke('import_file', {path: f, skipSecrets: true}).catch(e => { alertBox('Import fehlgeschlagen', String(e)); return null; });
+      else continue;
+    }
+    if (!res) return;
+    const folder = {type: 'folder', name: 'Importiert', children: res.data.children || []};
+    S.data.children.push(folder);
+    S.expanded.add(nodeKey(folder));
+    await saveData();
+    S.customThemes = await invoke('custom_themes');
+    S.iconNames = (await invoke('load_state')).icons;
+    for (const n of S.iconNames) if (!S.icons[n]) S.icons[n] = await invoke('icon_url', {name: n});
+    renderTree(); updateOverview();
+    toast(`${connections(folder).length} Verbindungen importiert` + (res.restored ? `, ${res.restored} Zugangsdaten wiederhergestellt` : ''));
+    return;
+  }
+}
+async function exportConfig() {
+  const inc = h('input', {type: 'checkbox'});
+  const pair = pwPair('Exportpasswort (mind. 8 Zeichen)');
+  pair.el.classList.add('hidden');
+  inc.addEventListener('change', () => pair.el.classList.toggle('hidden', !inc.checked));
+  const ok = await new Promise(res => openModal({title: 'Konfiguration exportieren', cls: 'mid', onClose: r => res(r),
+    body: h('div', {}, h('p', {class: 'dim'}, 'Exportiert Verbindungen, Einstellungen, eigene Themes und Symbole als .vmexport – austauschbar mit der Windows/Mac-Version.'),
+      h('label', {class: 'check'}, inc, 'Passwörter und eingebettete SSH-Schlüssel mitexportieren (verschlüsselt)'), h('br'), pair.el),
+    buttons: [{label: 'Abbrechen'}, {label: 'Exportieren …', kind: 'suggested', default: true, action: () => {
+      if (inc.checked && (pair.a.value.length < 8 || pair.a.value !== pair.b.value)) { toast(pair.a.value.length < 8 ? 'Mindestens 8 Zeichen' : 'Die Passwörter stimmen nicht überein'); return false; }
+      return {secrets: inc.checked, password: pair.a.value};
+    }}]}));
+  if (!ok) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const f = await dlg.save({defaultPath: `verbindungsmanager-${stamp}.vmexport`, filters: [{name: 'Verbindungsmanager', extensions: ['vmexport']}]});
+  if (!f) return;
+  try { await withUnlock(() => invoke('export_config', {path: f, data: S.data, includeSecrets: ok.secrets, password: ok.secrets ? ok.password : null})); toast('Exportiert: ' + f); }
+  catch (e) { alertBox('Export fehlgeschlagen', String(e)); }
+}
+async function exportJson() {
+  const f = await dlg.save({defaultPath: 'verbindungen.json', filters: [{name: 'JSON', extensions: ['json']}]});
+  if (!f) return;
+  try { await invoke('export_json', {path: f, data: S.data}); toast('Exportiert: ' + f); }
+  catch (e) { alertBox('Export fehlgeschlagen', String(e)); }
+}
+
+function shortcutsDialog() {
+  const rowsK = [['Strg+Umschalt+N', 'Neue SSH-Verbindung'], ['Strg+Umschalt+R', 'Neue RDP-Verbindung'], ['Strg+Enter', 'Verbinden'],
+    ['F2', 'Bearbeiten (Seitenleiste)'], ['Entf', 'Löschen (Seitenleiste)'], ['Strg+Umschalt+W', 'Tab schließen'],
+    ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+Umschalt+C/V', 'Im Terminal kopieren/einfügen'],
+    ['Strg+Umschalt+B', 'In mehreren SSH-Tabs gleichzeitig schreiben'], ['Strg+,', 'Einstellungen'],
+    ['F9', 'Seitenleiste ein/aus'], ['Strg+Alt+Enter / F11', 'Vollbild für RDP/VNC im Tab'],
+    ['Linker Fensterrand', 'Leiste einblenden (bei automatischem Ausblenden)']];
+  openModal({title: 'Tastenkürzel', cls: 'mid', body: h('table', {class: 'kbd-table'}, ...rowsK.map(([k, v]) => h('tr', {}, h('td', {}, h('b', {}, k)), h('td', {}, v))))});
+}
+function aboutDialog() {
+  openModal({title: 'Über', alert: true, body: h('div', {}, h('img', {src: tileUrl('server', accentColor()), style: {width: '64px'}}),
+    h('h2', {}, 'Verbindungsmanager'), h('p', {}, `Version ${S.version} · Rust + Tauri\nSSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten.\nLäuft unter Linux, Windows und macOS.`))});
+}

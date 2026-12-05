@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Verbindungsmanager</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <header class="bar titlebar" id="side-head">
+      <span class="spacer"></span>
+      <button id="add-btn" class="icon" title="Neue Verbindung oder Ordner"></button>
+    </header>
+    <div class="section-label">Verbindungen</div>
+    <div id="tree" tabindex="0" role="tree" aria-label="Verbindungen"></div>
+    <footer class="bar" id="side-foot">
+      <button id="btn-connect" class="icon" title="Verbinden (Strg+Enter)"></button>
+      <button id="btn-edit" class="icon" title="Bearbeiten (F2)"></button>
+      <span class="spacer"></span>
+      <button id="btn-delete" class="icon" title="Löschen (Entf)"></button>
+    </footer>
+    <div id="grip" title="Ziehen: Breite ändern · Doppelklick: Standardbreite"></div>
+  </aside>
+  <main id="main">
+    <header class="bar titlebar" id="header">
+      <div class="wc-slot" id="wc-left"></div>
+      <button id="sidebar-btn" class="icon" title="Seitenleiste ein/aus (F9)"></button>
+      <div id="title-box"><div id="title">Verbindungsmanager</div><div id="subtitle"></div></div>
+      <div class="tool-group">
+        <button id="vault-btn" class="icon hidden"></button>
+        <button id="bc-btn" class="icon" title="Mehrfacheingabe: in mehreren SSH-Tabs gleichzeitig schreiben (Strg+Umschalt+B)"></button>
+        <button id="menu-btn" class="icon" title="Menü"></button>
+      </div>
+      <div class="wc-slot" id="wc-right"></div>
+    </header>
+    <nav id="tabbar"></nav>
+    <section id="content"></section>
+  </main>
+  <div id="edge"></div>
+  <div id="immersive-bar"><span id="immersive-title"></span><button id="immersive-exit">Vollbild verlassen (Strg+Alt+Enter)</button></div>
+  <div id="wc" class="wc">
+    <button class="wc-min" title="Minimieren"></button>
+    <button class="wc-max" title="Maximieren"></button>
+    <button class="wc-close" title="Schließen"></button>
+  </div>
+  <div id="resize">
+    <div data-d="North"></div><div data-d="South"></div><div data-d="West"></div><div data-d="East"></div>
+    <div data-d="NorthWest"></div><div data-d="NorthEast"></div><div data-d="SouthWest"></div><div data-d="SouthEast"></div>
+  </div>
+</div>
+<div id="overlays"></div>
+<div id="toasts"></div>
+
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script>var module = {exports: {}}; var exports = module.exports;</script>
+<script src="vendor/guacamole-common.min.js"></script>
+<script>
+  window.Guacamole = window.Guacamole || module.exports.default || module.exports;
+  delete window.module; delete window.exports;
+</script>
+<script src="themes.js"></script>
+<script src="util.js"></script>
+<script src="dialogs.js"></script>
+<script src="sessions.js"></script>
+<script src="settings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>de.local.verbindungsmanager</id>
+  <name>Verbindungsmanager</name>
+  <summary>SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Verbindungsmanager im Stil von Royal TS: SSH-Terminal mit Dateibereich (SFTP), RDP und VNC im Tab
+      über guacd, TeamViewer, eingebettete Web-Oberflächen sowie Zugangsdaten im Schlüsselbund oder in
+      einem verschlüsselten Tresor.</p>
+  </description>
+  <launchable type="desktop-id">de.local.verbindungsmanager.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.0.0" date="2026-12-05"/>
+  </releases>
+</component>

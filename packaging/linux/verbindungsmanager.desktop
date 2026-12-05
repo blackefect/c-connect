@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories={{categories}}
+Comment={{comment}}
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name=Verbindungsmanager
+Terminal=false
+Type=Application
+Keywords=ssh;sftp;rdp;vnc;teamviewer;remote;terminal;

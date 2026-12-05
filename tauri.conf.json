@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Verbindungsmanager",
+  "version": "2.0.0",
+  "identifier": "de.local.verbindungsmanager",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "shortDescription": "SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Verbindungsmanager",
+    "copyright": "MIT-Lizenz",
+    "license": "MIT",
+    "longDescription": "Verbindungsmanager im Stil von Royal TS: SSH-Terminal mit Dateibereich (SFTP), RDP und VNC im Tab (über guacd), TeamViewer, eingebettete Web-Oberflächen, verschlüsselter Tresor oder System-Schlüsselbund.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ],
+        "section": "net",
+        "desktopTemplate": "packaging/linux/verbindungsmanager.desktop"
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3"
+        ],
+        "desktopTemplate": "packaging/linux/verbindungsmanager.desktop"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "languages": [
+          "German",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

@@ -1,0 +1,718 @@
+//! Verbindungsmanager – SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen
+//! verwalten. Rust-Kern + Tauri-Oberfläche, läuft unter Linux, Windows und macOS.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod external;
+mod guac;
+mod secrets;
+mod sftp;
+mod ssh;
+mod store;
+mod web;
+
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::ipc::Channel;
+use tauri::{Emitter, EventTarget, LogicalPosition, Manager, State, WebviewBuilder, WebviewUrl};
+use tokio::sync::{mpsc, oneshot};
+
+pub type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>;
+
+pub struct AppState {
+    pub secrets: secrets::Secrets,
+    pub settings: Mutex<Value>,
+    pub ssh: Mutex<HashMap<String, ssh::SshConn>>,
+    pub sftp: Mutex<HashMap<String, sftp::SftpConn>>,
+    pub guac: Mutex<HashMap<String, mpsc::UnboundedSender<String>>>,
+    pub ext: Mutex<HashMap<String, u32>>,
+    pub pending: Pending,
+}
+
+/// Rückfrage an die Oberfläche (Host-Key, Passwort …) und auf die Antwort warten.
+pub async fn ask(p: &Pending, tab: &str, kind: &str) -> Value {
+    let (tx, rx) = oneshot::channel();
+    p.lock().unwrap().insert(format!("{tab}:{kind}"), tx);
+    match tokio::time::timeout(Duration::from_secs(600), rx).await {
+        Ok(Ok(v)) => v,
+        _ => Value::Null,
+    }
+}
+
+type R<T> = Result<T, String>;
+
+fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(|x| x.as_str()).unwrap_or("")
+}
+
+// --------------------------------------------------------------------------
+// Zustand, Daten, Einstellungen
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn load_state(state: State<'_, AppState>) -> R<Value> {
+    let settings = state.settings.lock().unwrap().clone();
+    let (vault_exists, vault_unlocked) = {
+        let v = state.secrets.vault.lock().unwrap();
+        (v.exists(), v.is_unlocked())
+    };
+    Ok(json!({
+        "data": store::load_data(),
+        "settings": settings,
+        "customThemes": store::load_custom_themes(),
+        "icons": store::list_icons(),
+        "platform": std::env::consts::OS,
+        "rounded": ROUNDED.load(std::sync::atomic::Ordering::Relaxed),
+        "configDir": store::config_dir(),
+        "downloadDir": store::download_dir(),
+        "vault": {"exists": vault_exists, "unlocked": vault_unlocked, "backend": state.secrets.backend()},
+        "systemSecrets": state.secrets.system_available().await,
+        "bitwarden": ssh::bitwarden_socket().is_some(),
+        "teamviewer": external::find_teamviewer().is_some(),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+/// Fehler der Oberfläche ins Programmprotokoll (stderr) schreiben.
+#[tauri::command]
+fn ui_log(msg: String) {
+    eprintln!("[Oberfläche] {msg}");
+}
+
+#[tauri::command]
+fn save_data(data: Value) -> R<()> {
+    store::save_data(&data)
+}
+
+#[tauri::command]
+fn save_settings(state: State<'_, AppState>, settings: Value) -> R<()> {
+    if let Some(m) = settings.get("vaultAutoLock").and_then(|v| v.as_u64()) {
+        state.secrets.vault.lock().unwrap().auto_lock_min = m;
+    }
+    *state.settings.lock().unwrap() = settings.clone();
+    store::save_settings(&settings)
+}
+
+#[tauri::command]
+fn custom_themes() -> Value {
+    store::load_custom_themes()
+}
+
+#[tauri::command]
+fn theme_save(stem: Option<String>, theme: Value) -> R<String> {
+    store::save_theme(stem, &theme)
+}
+
+#[tauri::command]
+fn theme_delete(stem: String) -> R<()> {
+    store::delete_theme(&stem)
+}
+
+#[tauri::command]
+fn icon_url(name: String) -> Option<String> {
+    store::icon_data_url(&name)
+}
+
+#[tauri::command]
+fn icon_add(path: PathBuf) -> R<String> {
+    store::add_icon(&path)
+}
+
+#[tauri::command]
+fn open_path(path: PathBuf) -> R<()> {
+    std::fs::create_dir_all(&path).ok();
+    tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+// --------------------------------------------------------------------------
+// Zugangsdaten
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn secret_has(state: State<'_, AppState>, id: String) -> R<bool> {
+    Ok(state.secrets.get(&id).await?.is_some())
+}
+
+#[tauri::command]
+async fn secret_get(state: State<'_, AppState>, id: String) -> R<Option<String>> {
+    state.secrets.get(&id).await
+}
+
+#[tauri::command]
+async fn secret_set(state: State<'_, AppState>, id: String, label: String, value: String) -> R<()> {
+    state.secrets.set(&id, &label, &value).await
+}
+
+#[tauri::command]
+async fn secret_clear(state: State<'_, AppState>, id: String) -> R<()> {
+    state.secrets.clear(&id).await
+}
+
+fn vault_status_of(state: &AppState) -> Value {
+    let v = state.secrets.vault.lock().unwrap();
+    json!({"exists": v.exists(), "unlocked": v.is_unlocked(),
+           "count": v.entries.as_ref().map(|e| e.len()), "backend": state.secrets.backend(),
+           "file": v.file, "autoLock": v.auto_lock_min})
+}
+
+#[tauri::command]
+fn vault_status(state: State<'_, AppState>) -> Value {
+    vault_status_of(&state)
+}
+
+#[tauri::command]
+fn vault_unlock(state: State<'_, AppState>, password: String) -> R<Value> {
+    state.secrets.vault.lock().unwrap().unlock(&password)?;
+    Ok(vault_status_of(&state))
+}
+
+#[tauri::command]
+fn vault_lock(state: State<'_, AppState>) -> Value {
+    state.secrets.vault.lock().unwrap().lock();
+    vault_status_of(&state)
+}
+
+#[tauri::command]
+fn vault_change_password(state: State<'_, AppState>, old: String, new: String) -> R<()> {
+    let mut v = state.secrets.vault.lock().unwrap();
+    if !v.check_password(&old) {
+        return Err("Das bisherige Masterpasswort stimmt nicht.".into());
+    }
+    v.change_password(&new)
+}
+
+#[tauri::command]
+fn vault_export(state: State<'_, AppState>, path: PathBuf) -> R<()> {
+    let v = state.secrets.vault.lock().unwrap();
+    v.save()?;
+    std::fs::copy(&v.file, &path).map_err(|e| e.to_string())?;
+    store::write_private(&path, &std::fs::read(&path).map_err(|e| e.to_string())?)
+}
+
+#[tauri::command]
+fn vault_import(state: State<'_, AppState>, path: PathBuf, password: String) -> R<usize> {
+    let mut v = state.secrets.vault.lock().unwrap();
+    if !v.is_unlocked() {
+        return Err(secrets::LOCKED.into());
+    }
+    v.import_from(&path, &password)
+}
+
+/// Speicherort wechseln und vorhandene Zugangsdaten mitnehmen.
+/// password: Masterpasswort zum Anlegen eines neuen Tresors.
+#[tauri::command]
+async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, password: Option<String>) -> R<usize> {
+    let mut ids = Vec::new();
+    let mut conns = Vec::new();
+    store::iter_connections(&data, &mut conns);
+    for c in &conns {
+        let id = str_of(c, "id").to_string();
+        let name = str_of(c, "name").to_string();
+        ids.push((id.clone(), name.clone()));
+        ids.push((ssh::key_name(&id), format!("SSH-Schlüssel: {name}")));
+    }
+    if to_vault {
+        {
+            let mut v = state.secrets.vault.lock().unwrap();
+            if !v.exists() {
+                v.create(password.as_deref().ok_or("Masterpasswort fehlt.")?)?;
+            } else if !v.is_unlocked() {
+                return Err(secrets::LOCKED.into());
+            }
+        }
+        let mut moved = Vec::new();
+        for (id, _) in &ids {
+            if let Some(val) = state.secrets.system_get(id).await? {
+                moved.push((id.clone(), val));
+            }
+        }
+        {
+            let mut v = state.secrets.vault.lock().unwrap();
+            for (id, val) in &moved {
+                v.entries.as_mut().unwrap().insert(id.clone(), val.clone());
+            }
+            v.save()?;
+        }
+        for (id, _) in &moved {
+            let _ = state.secrets.system_clear(id).await;
+        }
+        *state.secrets.backend.lock().unwrap() = "vault".into();
+        Ok(moved.len())
+    } else {
+        let entries = {
+            let v = state.secrets.vault.lock().unwrap();
+            if !v.is_unlocked() {
+                return Err(secrets::LOCKED.into());
+            }
+            v.entries.clone().unwrap()
+        };
+        let mut moved = Vec::new();
+        for (id, label) in &ids {
+            if let Some(val) = entries.get(id) {
+                state.secrets.system_set(id, label, val).await?;
+                moved.push(id.clone());
+            }
+        }
+        {
+            let mut v = state.secrets.vault.lock().unwrap();
+            for id in &moved {
+                v.entries.as_mut().unwrap().remove(id);
+            }
+            v.save()?;
+        }
+        *state.secrets.backend.lock().unwrap() = "keyring".into();
+        Ok(moved.len())
+    }
+}
+
+// --------------------------------------------------------------------------
+// Export / Import
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn export_config(state: State<'_, AppState>, path: PathBuf, data: Value, include_secrets: bool,
+                       password: Option<String>) -> R<()> {
+    let settings = state.settings.lock().unwrap().clone();
+    let secrets = if include_secrets {
+        let pw = password.ok_or("Exportpasswort fehlt.")?;
+        let mut plain = serde_json::Map::new();
+        let mut conns = Vec::new();
+        store::iter_connections(&data, &mut conns);
+        for c in conns {
+            let id = str_of(&c, "id").to_string();
+            for k in [id.clone(), ssh::key_name(&id)] {
+                if let Some(v) = state.secrets.get(&k).await? {
+                    plain.insert(k, json!(v));
+                }
+            }
+        }
+        Some(secrets::encrypt_secrets(&Value::Object(plain), &pw)?)
+    } else {
+        None
+    };
+    let bundle = store::build_export(&data, &settings, secrets);
+    store::write_private(&path, serde_json::to_string_pretty(&bundle).unwrap().as_bytes())
+}
+
+#[tauri::command]
+fn export_json(path: PathBuf, data: Value) -> R<()> {
+    std::fs::write(path, serde_json::to_string_pretty(&data).unwrap()).map_err(|e| e.to_string())
+}
+
+/// Liest .vmexport oder reine Verbindungs-JSON. Antwort:
+/// {"needsPassword": true} oder {"data": …, "restored": n, "settings": …}
+#[tauri::command]
+async fn import_file(state: State<'_, AppState>, path: PathBuf, password: Option<String>,
+                     skip_secrets: Option<bool>) -> R<Value> {
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|_| "Die Datei ist kein gültiges JSON.".to_string())?;
+    if v.get("format").and_then(|f| f.as_str()) != Some(store::EXPORT_FORMAT) {
+        if v.get("type").and_then(|t| t.as_str()) == Some("folder") {
+            return Ok(json!({"data": v, "restored": 0}));
+        }
+        return Err("Unbekanntes Dateiformat.".into());
+    }
+    let secrets = if skip_secrets.unwrap_or(false) { None } else { v.get("secrets") };
+    let secrets_plain = match (secrets, password.as_deref()) {
+        (Some(b), Some(pw)) => Some(secrets::decrypt_secrets(b, pw)
+            .map_err(|_| "Das Exportpasswort ist falsch oder die Datei ist beschädigt.".to_string())?),
+        (Some(_), None) => return Ok(json!({"needsPassword": true})),
+        _ => None,
+    };
+    let (data, map) = store::prepare_import(&v)?;
+    let mut restored = 0;
+    if let Some(sp) = secrets_plain {
+        let mut conns = Vec::new();
+        store::iter_connections(&data, &mut conns);
+        let names: HashMap<String, String> = conns.iter()
+            .map(|c| (str_of(c, "id").to_string(), str_of(c, "name").to_string())).collect();
+        for (old, new) in map {
+            for (src, dst) in [(old.clone(), new.clone()), (ssh::key_name(&old), ssh::key_name(&new))] {
+                if let Some(val) = sp.get(&src).and_then(|x| x.as_str()) {
+                    let label = names.get(&new).cloned().unwrap_or_default();
+                    state.secrets.set(&dst, &label, val).await?;
+                    restored += 1;
+                }
+            }
+        }
+    }
+    Ok(json!({"data": data, "restored": restored, "settings": v.get("settings")}))
+}
+
+// --------------------------------------------------------------------------
+// Rückfragen, SSH, SFTP
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+fn answer(state: State<'_, AppState>, tab: String, kind: String, value: Value) {
+    if let Some(tx) = state.pending.lock().unwrap().remove(&format!("{tab}:{kind}")) {
+        let _ = tx.send(value);
+    }
+}
+
+#[tauri::command]
+async fn ssh_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, conn: Value, cols: u32,
+                  rows: u32, events: Channel<ssh::SshEvent>) -> R<()> {
+    let creds = ssh::load_creds(&state, &conn).await?; // VAULT_LOCKED → Oberfläche entsperrt und wiederholt
+    tauri::async_runtime::spawn(ssh::run_terminal(app, tab, conn, creds, cols, rows, events));
+    Ok(())
+}
+
+#[tauri::command]
+fn ssh_input(state: State<'_, AppState>, tab: String, data: String) {
+    if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
+        let _ = c.input.send(ssh::Input::Data(data.into_bytes()));
+    }
+}
+
+#[tauri::command]
+fn ssh_resize(state: State<'_, AppState>, tab: String, cols: u32, rows: u32) {
+    if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
+        let _ = c.input.send(ssh::Input::Resize(cols, rows));
+    }
+}
+
+#[tauri::command]
+fn ssh_close(state: State<'_, AppState>, tab: String) {
+    if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
+        let _ = c.input.send(ssh::Input::Close);
+    }
+    state.sftp.lock().unwrap().remove(&tab);
+    let keys: Vec<String> = state.pending.lock().unwrap().keys().filter(|k| k.starts_with(&format!("{tab}:"))).cloned().collect();
+    for k in keys {
+        if let Some(tx) = state.pending.lock().unwrap().remove(&k) {
+            let _ = tx.send(Value::Null);
+        }
+    }
+}
+
+#[tauri::command]
+async fn sftp_open_shared(state: State<'_, AppState>, tab: String) -> R<String> {
+    sftp::open_shared(&state, &tab).await
+}
+
+#[tauri::command]
+async fn sftp_connect(state: State<'_, AppState>, tab: String, conn: Value, events: Channel<ssh::SshEvent>) -> R<String> {
+    let creds = ssh::load_creds(&state, &conn).await?;
+    match sftp::open_own(&state, &tab, &conn, creds, &events).await {
+        Ok(home) => Ok(home),
+        Err(e) => {
+            let _ = events.send(ssh::SshEvent::Error { message: e.clone() });
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+async fn sftp_list(state: State<'_, AppState>, tab: String, path: String) -> R<Value> {
+    let s = sftp::get(&state, &tab)?;
+    let (real, entries) = sftp::list(&s, &path).await?;
+    Ok(json!({"path": real, "entries": entries}))
+}
+
+#[tauri::command]
+async fn sftp_mkdir(state: State<'_, AppState>, tab: String, path: String) -> R<()> {
+    sftp::get(&state, &tab)?.create_dir(path).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_rename(state: State<'_, AppState>, tab: String, from: String, to: String) -> R<()> {
+    sftp::get(&state, &tab)?.rename(from, to).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_delete(state: State<'_, AppState>, tab: String, path: String, dir: bool) -> R<()> {
+    let s = sftp::get(&state, &tab)?;
+    sftp::remove(&s, &path, dir).await
+}
+
+#[tauri::command]
+async fn sftp_download(state: State<'_, AppState>, tab: String, remote: String, local: PathBuf) -> R<u64> {
+    let s = sftp::get(&state, &tab)?;
+    sftp::download(&s, &remote, &local).await
+}
+
+#[tauri::command]
+async fn sftp_upload(state: State<'_, AppState>, tab: String, local: PathBuf, remote_dir: String) -> R<String> {
+    let s = sftp::get(&state, &tab)?;
+    sftp::upload(&s, &local, &remote_dir).await
+}
+
+#[tauri::command]
+async fn sftp_preview(state: State<'_, AppState>, tab: String, path: String) -> R<Value> {
+    let s = sftp::get(&state, &tab)?;
+    sftp::preview(&s, &path).await
+}
+
+#[tauri::command]
+async fn sftp_write_text(state: State<'_, AppState>, tab: String, path: String, text: String) -> R<()> {
+    sftp::get(&state, &tab)?.write(path, text.as_bytes()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_close(state: State<'_, AppState>, tab: String) -> R<()> {
+    // SFTP-Kanal sauber schließen (bei geteilter Anmeldung bleibt das Terminal bestehen)
+    let conn = state.sftp.lock().unwrap().remove(&tab);
+    if let Some(c) = conn {
+        let _ = c.sftp.close().await;
+    }
+    Ok(())
+}
+
+// --------------------------------------------------------------------------
+// Schlüssel und Agenten
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn key_info(state: State<'_, AppState>, id: String) -> R<Value> {
+    match state.secrets.get(&ssh::key_name(&id)).await? {
+        None => Ok(json!({"has": false})),
+        Some(text) => {
+            let pass = state.secrets.get(&id).await?;
+            Ok(ssh::key_info(&text, pass.as_deref()))
+        }
+    }
+}
+
+#[tauri::command]
+async fn key_generate(state: State<'_, AppState>, id: String, label: String, comment: String) -> R<Value> {
+    let (private, _public) = ssh::generate_key(&comment)?;
+    state.secrets.set(&ssh::key_name(&id), &format!("SSH-Schlüssel: {label}"), &private).await?;
+    Ok(ssh::key_info(&private, None))
+}
+
+#[tauri::command]
+async fn key_import(state: State<'_, AppState>, id: String, label: String, text: Option<String>,
+                    path: Option<PathBuf>) -> R<Value> {
+    let raw = match (text, path) {
+        (Some(t), _) => t,
+        (None, Some(p)) => std::fs::read_to_string(&p).map_err(|e| e.to_string())?,
+        _ => return Err("Kein Schlüssel angegeben.".into()),
+    };
+    let key = ssh::validate_key(&raw)?;
+    state.secrets.set(&ssh::key_name(&id), &format!("SSH-Schlüssel: {label}"), &key).await?;
+    let pass = state.secrets.get(&id).await?;
+    Ok(ssh::key_info(&key, pass.as_deref()))
+}
+
+#[tauri::command]
+async fn key_clear(state: State<'_, AppState>, id: String) -> R<()> {
+    state.secrets.clear(&ssh::key_name(&id)).await
+}
+
+#[tauri::command]
+async fn key_export(state: State<'_, AppState>, id: String, path: PathBuf) -> R<()> {
+    let text = state.secrets.get(&ssh::key_name(&id)).await?.ok_or("Kein Schlüssel gespeichert.")?;
+    store::write_private(&path, text.as_bytes())?;
+    if let Some(pubkey) = ssh::key_info(&text, None).get("public").and_then(|p| p.as_str()) {
+        let _ = std::fs::write(format!("{}.pub", path.display()), format!("{pubkey}\n"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn agent_list(source: String) -> R<Value> {
+    let ids = ssh::agent_identities(&source).await?;
+    Ok(json!(ids.into_iter().map(|(k, c, f)| json!({"key": k, "comment": c, "fingerprint": f})).collect::<Vec<_>>()))
+}
+
+// --------------------------------------------------------------------------
+// RDP/VNC (guacd), externe Programme
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn guac_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, conn: Value,
+                   password: Option<String>, width: u32, height: u32, dpi: u32,
+                   events: Channel<guac::GuacEvent>) -> R<()> {
+    let pw = match password {
+        Some(p) => Some(p),
+        None => state.secrets.get(str_of(&conn, "id")).await?,
+    };
+    tauri::async_runtime::spawn(guac::run(app, tab, conn, pw, width, height, dpi, events));
+    Ok(())
+}
+
+#[tauri::command]
+fn guac_send(state: State<'_, AppState>, tab: String, data: String) {
+    if let Some(tx) = state.guac.lock().unwrap().get(&tab) {
+        let _ = tx.send(data);
+    }
+}
+
+#[tauri::command]
+fn guac_close(state: State<'_, AppState>, tab: String) {
+    state.guac.lock().unwrap().remove(&tab);
+}
+
+#[tauri::command]
+async fn ext_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, conn: Value,
+                  password: Option<String>, fullscreen: bool, events: Channel<external::ExtEvent>) -> R<()> {
+    let pw = match password {
+        Some(p) => Some(p),
+        None if str_of(&conn, "type") != "teamviewer" => state.secrets.get(str_of(&conn, "id")).await?,
+        None => None,
+    };
+    tauri::async_runtime::spawn(external::run(app, tab, conn, pw, fullscreen, events));
+    Ok(())
+}
+
+#[tauri::command]
+fn ext_stop(state: State<'_, AppState>, tab: String) {
+    external::stop(&state, &tab);
+}
+
+// --------------------------------------------------------------------------
+// Web-Oberflächen
+// --------------------------------------------------------------------------
+
+#[tauri::command]
+async fn web_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, url: String,
+                  rect: (f64, f64, f64, f64), conn: Value) -> R<()> {
+    let password = state.secrets.get(str_of(&conn, "id")).await?;
+    let pinned = conn.get("tlsCert").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let r = web::Rect { x: rect.0, y: rect.1, w: rect.2, h: rect.3 };
+    let user = str_of(&conn, "user").to_string();
+    let app2 = app.clone();
+    // Webansichten müssen im GTK-/UI-Thread entstehen
+    let (tx, rx) = oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(web::open(&app2, &tab, &url, &r, user, password, pinned));
+    }).map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn web_bounds(app: tauri::AppHandle, tab: String, rect: (f64, f64, f64, f64)) -> R<()> {
+    if let Some(wv) = app.get_webview(&web::label(&tab)) {
+        wv.set_position(LogicalPosition::new(rect.0, rect.1)).map_err(|e| e.to_string())?;
+        wv.set_size(tauri::LogicalSize::new(rect.2.max(1.0), rect.3.max(1.0))).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn web_show(app: tauri::AppHandle, tab: String, visible: bool) -> R<()> {
+    if let Some(wv) = app.get_webview(&web::label(&tab)) {
+        if visible { wv.show() } else { wv.hide() }.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn web_close(app: tauri::AppHandle, tab: String) {
+    if let Some(wv) = app.get_webview(&web::label(&tab)) {
+        let _ = wv.close();
+    }
+}
+
+#[tauri::command]
+fn web_reload(app: tauri::AppHandle, tab: String) {
+    if let Some(wv) = app.get_webview(&web::label(&tab)) {
+        let _ = wv.reload();
+    }
+}
+
+#[tauri::command]
+fn web_trust(app: tauri::AppHandle, tab: String, pem: String, host: String, uri: String) -> R<()> {
+    web::trust(&app, &tab, pem, host, uri)
+}
+
+// --------------------------------------------------------------------------
+// Start
+// --------------------------------------------------------------------------
+
+/// Fenster mit runden Ecken (nur Linux mit Compositor; sonst bleiben die Ecken eckig statt schwarz)
+static ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn main() {
+    // Startwerte wie gewünscht: RDP/VNC im Tab, kein Vollbild
+    let mut settings = store::load_settings();
+    settings["rdpEmbedded"] = json!(true);
+    settings["vncEmbedded"] = json!(true);
+    settings["rdpFullscreen"] = json!(false);
+    let _ = store::save_settings(&settings);
+
+    let secrets = secrets::Secrets::new(store::vault_file());
+    {
+        let mut v = secrets.vault.lock().unwrap();
+        v.auto_lock_min = settings.get("vaultAutoLock").and_then(|x| x.as_u64()).unwrap_or(15);
+        let wants_vault = settings.get("secretStore").and_then(|x| x.as_str()) == Some("vault");
+        if wants_vault && v.exists() {
+            *secrets.backend.lock().unwrap() = "vault".into();
+        }
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState {
+            secrets,
+            settings: Mutex::new(settings),
+            ssh: Mutex::new(HashMap::new()),
+            sftp: Mutex::new(HashMap::new()),
+            guac: Mutex::new(HashMap::new()),
+            ext: Mutex::new(HashMap::new()),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+        })
+        .setup(|app| {
+            let mut wb = tauri::window::WindowBuilder::new(app, "main")
+                .title("Verbindungsmanager")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(640.0, 420.0);
+            // Keine eigene Titelleiste: die Kopfleiste der App übernimmt Ziehen und Fensterknöpfe.
+            // macOS behält die echten Ampelknöpfe über dem Inhalt.
+            #[cfg(target_os = "macos")]
+            {
+                wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                wb = wb.decorations(false);
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let composited = gtk::gdk::Screen::default().map(|s| s.is_composited()).unwrap_or(false);
+                if composited && std::env::var_os("VM_NO_ROUNDED").is_none() {
+                    ROUNDED.store(true, std::sync::atomic::Ordering::Relaxed);
+                    wb = wb.transparent(true);
+                }
+            }
+            let rounded = ROUNDED.load(std::sync::atomic::Ordering::Relaxed);
+            if let Some(icon) = app.default_window_icon() {
+                wb = wb.icon(icon.clone())?;
+            }
+            let win = wb.build()?;
+            let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
+            win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
+                          LogicalPosition::new(0.0, 0.0), size)?;
+            // Tresor nach Leerlauf automatisch sperren
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                    let state = handle.state::<AppState>();
+                    let locked = state.secrets.vault.lock().unwrap().idle_check();
+                    if locked {
+                        let _ = handle.emit_to(EventTarget::webview("ui"), "vault-changed", vault_status_of(&state));
+                    }
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
+            open_path, secret_has, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
+            vault_change_password, vault_export, vault_import, store_switch, export_config, export_json,
+            import_file, answer, ssh_open, ssh_input, ssh_resize, ssh_close, sftp_open_shared, sftp_connect,
+            sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
+            sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
+            guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
+            web_reload, web_trust
+        ])
+        .run(tauri::generate_context!())
+        .expect("Verbindungsmanager konnte nicht starten");
+}
