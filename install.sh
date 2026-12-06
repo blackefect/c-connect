@@ -13,9 +13,12 @@ fi
 
 echo "==> Bauen (Release)"
 cargo build --release
+(cd remote && cargo build --release)
 
 echo "==> Installieren"
 install -Dm755 target/release/verbindungsmanager "$HOME/.local/bin/verbindungsmanager-rs"
+# RDP/VNC-Modul: wird neben dem Programm gesucht
+install -Dm755 remote/target/release/vm-remote "$HOME/.local/bin/vm-remote"
 install -Dm644 icons/icon.png "$HOME/.local/share/icons/hicolor/512x512/apps/verbindungsmanager-rs.png"
 mkdir -p "$HOME/.local/share/applications"
 cat > "$HOME/.local/share/applications/de.local.verbindungsmanager-rs.desktop" <<EOF

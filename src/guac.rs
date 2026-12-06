@@ -92,9 +92,14 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         "password": password.unwrap_or_default(), "width": width, "height": height, "dpi": dpi,
         "keyboard": s(&conn, "keyboard"),
     });
+    // Meldungen des Moduls (ohne Passwörter) für die Fehlersuche: ~/.cache/verbindungsmanager/vm-remote.log
+    let log = dirs::cache_dir().map(|d| d.join("verbindungsmanager")).and_then(|d| {
+        std::fs::create_dir_all(&d).ok()?;
+        std::fs::OpenOptions::new().create(true).append(true).open(d.join("vm-remote.log")).ok()
+    });
     let mut cmd = tokio::process::Command::new(&helper);
     cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null()).kill_on_drop(true);
+        .stderr(log.map(std::process::Stdio::from).unwrap_or_else(std::process::Stdio::null)).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let mut child = match cmd.spawn() {

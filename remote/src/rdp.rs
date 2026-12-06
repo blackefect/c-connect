@@ -155,7 +155,10 @@ async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSe
 fn friendly(e: connector::ConnectorError) -> anyhow::Error {
     let t = format!("{e:#}");
     let l = t.to_lowercase();
-    if l.contains("logon") || l.contains("credssp") || l.contains("auth") || l.contains("0xc000006d") {
+    eprintln!("vm-remote: Verbindungsfehler: {t}");
+    if l.contains("negotiation failure") && (l.contains("credssp") || l.contains("hybrid")) {
+        anyhow!("Der Server verlangt eine Anmeldung per NLA – bitte Benutzer und Passwort hinterlegen.")
+    } else if l.contains("logon") || l.contains("credssp") || l.contains("auth") || l.contains("0xc000006d") {
         anyhow!("Anmeldung abgelehnt – Benutzer, Domäne oder Passwort prüfen.\n({t})")
     } else if l.contains("hybrid") || l.contains("nla") || l.contains("negotiation") {
         anyhow!("Der Server verlangt eine Anmeldung per NLA – bitte ein Passwort hinterlegen.\n({t})")
@@ -166,7 +169,12 @@ fn friendly(e: connector::ConnectorError) -> anyhow::Error {
 
 pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>) -> anyhow::Result<String> {
     let (clip_tx, mut clip_rx) = mpsc::unbounded_channel();
+    eprintln!("vm-remote: RDP {}:{} als {:?} (Passwort: {}), {}x{} @ {} dpi", p.host, p.port, p.user,
+        if p.password.is_empty() { "nein" } else { "ja" }, p.width, p.height, p.dpi);
     let (result, framed) = connect(&p, p.width, p.height, clip_tx).await?;
+    eprintln!("vm-remote: verbunden, Desktop {}x{}, Zeiger vom Server: {}", result.desktop_size.width,
+        result.desktop_size.height, result.enable_server_pointer);
+    let mut stats = (0u64, std::time::Instant::now());
 
     let (mut reader, mut writer) = split_tokio_framed(framed);
     let mut size = result.desktop_size;
@@ -304,6 +312,11 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
             match o {
                 ActiveStageOutput::ResponseFrame(f) => writer.write_all(&f).await.context("Senden fehlgeschlagen")?,
                 ActiveStageOutput::GraphicsUpdate(r) => {
+                    stats.0 += 1;
+                    if stats.0 == 1 || stats.1.elapsed().as_secs() >= 10 {
+                        eprintln!("vm-remote: Bildaktualisierungen bisher: {} (zuletzt {:?})", stats.0, r);
+                        stats.1 = std::time::Instant::now();
+                    }
                     screen.mark(r.left as u32, r.top as u32, (r.right - r.left + 1) as u32, (r.bottom - r.top + 1) as u32);
                 }
                 ActiveStageOutput::PointerDefault => screen.out.send(crate::guac::encode(&["x-cursor", "default"])),
@@ -331,10 +344,11 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
                     }
                 }
                 ActiveStageOutput::Terminate(r) => break 'outer format!("Die Sitzung wurde beendet ({}).", r.description()),
-                _ => {}
+                other => { let t = format!("{other:?}"); eprintln!("vm-remote: Ausgabe {}", t.chars().take(160).collect::<String>()); }
             }
         }
     };
     if screen.has_dirty() { screen.flush(image.data(), false); }
+    eprintln!("vm-remote: Ende nach {} Bildaktualisierungen: {reason}", stats.0);
     Ok(reason)
 }
