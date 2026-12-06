@@ -398,9 +398,9 @@ async function init() {
     if (document.body.classList.contains('immersive')) $('#immersive-bar').classList.toggle('show', e.clientY < 8 || $('#immersive-bar').matches(':hover'));
     if (S.settings.autohide && !document.body.classList.contains('immersive')) {
       if (e.clientX <= 12) { clearTimeout(App.hideT); document.body.classList.add('side-open'); }
-      else if (document.body.classList.contains('side-open') && e.clientX > $('#sidebar').offsetWidth && !overlayCount && !App.dragging) {
+      else if (document.body.classList.contains('side-open') && e.clientX > $('#sidebar').getBoundingClientRect().right && !overlayCount && !App.dragging) {
         clearTimeout(App.hideT); App.hideT = setTimeout(() => App.hideSidebar(), 300);
-      } else if (e.clientX <= $('#sidebar').offsetWidth) clearTimeout(App.hideT);
+      } else if (e.clientX <= $('#sidebar').getBoundingClientRect().right) clearTimeout(App.hideT);
     }
   });
   // Seitenleiste in der Breite ziehen; Doppelklick = Standardbreite
