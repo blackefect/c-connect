@@ -155,7 +155,26 @@ async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSe
 fn friendly(e: connector::ConnectorError) -> anyhow::Error {
     let t = format!("{e:#}");
     let l = t.to_lowercase();
-    eprintln!("vm-remote: Verbindungsfehler: {t}");
+    let mut chain = format!("{e:?}");
+    let mut src = std::error::Error::source(&e);
+    while let Some(s) = src { chain.push_str(&format!(" ← {s}")); src = s.source(); }
+    eprintln!("vm-remote: Verbindungsfehler: {t}\n  Details: {chain}");
+    // Windows-Statuscode der Anmeldung (NTSTATUS) in Klartext
+    let reason = [
+        ("0xc000006d", "Benutzername oder Passwort falsch. Bei Windows-PCs mit Microsoft-Konto: als Benutzer die E-Mail-Adresse und das Konto-Passwort (nicht die PIN) verwenden."),
+        ("0xc000006a", "Passwort falsch."),
+        ("0xc0000064", "Diesen Benutzer gibt es auf dem Server nicht."),
+        ("0xc0000234", "Das Konto ist gesperrt (zu viele Fehlversuche)."),
+        ("0xc0000072", "Das Konto ist deaktiviert."),
+        ("0xc0000071", "Das Passwort ist abgelaufen."),
+        ("0xc0000224", "Das Passwort muss geändert werden – bitte einmal direkt am Rechner anmelden."),
+        ("0xc000006e", "Für dieses Konto gelten Anmeldeeinschränkungen (z. B. leeres Passwort oder Uhrzeit)."),
+        ("0xc000015b", "Das Konto darf sich nicht per Remotedesktop anmelden (Gruppe „Remotedesktopbenutzer“ prüfen)."),
+        ("0xc0000193", "Das Konto ist abgelaufen."),
+    ].iter().find(|(c, _)| chain.to_lowercase().contains(c)).map(|(_, r)| *r);
+    if let Some(r) = reason {
+        return anyhow!("Anmeldung abgelehnt: {r}");
+    }
     if l.contains("negotiation failure") && (l.contains("credssp") || l.contains("hybrid")) {
         anyhow!("Der Server verlangt eine Anmeldung per NLA – bitte Benutzer und Passwort hinterlegen.")
     } else if l.contains("logon") || l.contains("credssp") || l.contains("auth") || l.contains("0xc000006d") {
