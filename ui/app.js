@@ -16,7 +16,8 @@ const Tree = {
             title: isF ? describe(n) : `${n.name}\n${describe(n)}`},
           h('span', {class: 'tw' + (open ? ' open' : ''), onclick: e => { e.stopPropagation(); this.toggle(key); }}, isF ? ico('chevron') : ''),
           nodeIcon(n, color),
-          h('div', {class: 'nl'}, h('div', {class: 'nn'}, n.name || '(ohne Namen)')));
+          h('div', {class: 'nl'}, h('div', {class: 'nn'}, n.name || '(ohne Namen)')),
+          !isF && OwnPw.has(n) ? h('span', {class: 'own-pw', title: 'Eigenes Passwort in der Verbindung gespeichert\n(nicht geerbt, kein Zugang aus dem Tresor)'}, ico('key')) : null);
         el.addEventListener('click', () => this.select(key));
         el.addEventListener('dblclick', () => isF ? this.toggle(key) : App.connect(n));
         el.addEventListener('contextmenu', e => { e.preventDefault(); this.select(key); this.contextMenu(n, e.clientX, e.clientY); });
@@ -41,6 +42,7 @@ const Tree = {
     root.ondragover = e => e.preventDefault();
     root.ondrop = e => { if (e.target === root) { e.preventDefault(); this.move(e.dataTransfer.getData('text/x-vm'), null, true); } };
     $('#btn-connect').disabled = $('#btn-edit').disabled = $('#btn-delete').disabled = !this.selectedNode();
+    OwnPw.refreshSoon();
   },
   toggle(key) { S.expanded.has(key) ? S.expanded.delete(key) : S.expanded.add(key); this.render(); },
   select(key) { S.selected = key; this.render(); updateOverview(); $('#tree').focus({preventScroll: true}); },
@@ -80,6 +82,32 @@ const Tree = {
   },
 };
 function renderTree() { Tree.render(); }
+
+// Verbindungen mit eigenem, in der Verbindung selbst gespeichertem Passwort (kein Zugang, keine
+// Vererbung). Ist der eigene Tresor gesperrt, gilt der zuletzt bekannte Stand (lokal gemerkt).
+const OwnPw = {
+  ids: new Set(JSON.parse(localStorage.getItem('vm.ownPw') || '[]')),
+  has(conn) { return !effectiveCred(conn) && this.ids.has(conn.id); },
+  refreshSoon() { clearTimeout(this.t); this.t = setTimeout(() => this.refresh(), 300); },
+  async refresh() {
+    const ids = connections().filter(c => c.id && !effectiveCred(c)).map(c => c.id);
+    let have;
+    try { have = await invoke('secrets_present', {ids}); } catch { return; }
+    if (!have) return;
+    const next = new Set(have);
+    if (next.size === this.ids.size && [...next].every(i => this.ids.has(i))) return;
+    this.ids = next;
+    localStorage.setItem('vm.ownPw', JSON.stringify(have));
+    Tree.render(); updateOverview();
+  },
+};
+// Anmeldung einer Verbindung in einem Satz (für die Übersicht)
+function loginSummary(n) {
+  const e = effectiveCred(n);
+  if (e) return `Anmeldung über Zugang „${e.cred.name}“` + (e.from ? ` (geerbt von Ordner „${e.from.name}“)` : '');
+  if (OwnPw.has(n)) return 'Eigenes Passwort in dieser Verbindung gespeichert';
+  return '';
+}
 
 // ---------- Tabs ----------
 const Tabs = {
@@ -147,7 +175,10 @@ function updateOverview() {
   if (n.type !== 'folder') btns.push({label: 'Verbinden', kind: 'suggested', action: () => App.connect(n)});
   if (['ssh', 'sftp'].includes(n.type)) btns.push({label: 'Dateien', action: () => App.openFiles(n)});
   btns.push({label: 'Bearbeiten', action: () => App.edit()});
-  p.append(statusPage({icon: n.type === 'folder' ? svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n)) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns}));
+  const login = n.type === 'folder' ? '' : loginSummary(n);
+  const page = statusPage({icon: n.type === 'folder' ? svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n)) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns});
+  if (login) page.querySelector('.btns').before(h('div', {class: 'login-chip' + (OwnPw.has(n) ? ' own' : '')}, ico('key'), h('span', {}, login)));
+  p.append(page);
 }
 
 // ---------- Programm ----------

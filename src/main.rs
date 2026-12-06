@@ -147,6 +147,21 @@ async fn secret_has(state: State<'_, AppState>, id: String) -> R<bool> {
     Ok(state.secrets.get(&id).await?.is_some())
 }
 
+/// Welche dieser IDs ein gespeichertes Geheimnis haben – ohne den Tresor zu entsperren oder
+/// die Sperrfrist zu verlängern. None: eigener Tresor gesperrt (Oberfläche nutzt den letzten Stand).
+#[tauri::command]
+async fn secrets_present(state: State<'_, AppState>, ids: Vec<String>) -> R<Option<Vec<String>>> {
+    if state.secrets.backend() == "vault" {
+        let v = state.secrets.vault.lock().unwrap();
+        return Ok(v.entries.as_ref().map(|e| ids.into_iter().filter(|i| e.contains_key(i)).collect()));
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        if matches!(state.secrets.get(&id).await, Ok(Some(_))) { out.push(id); }
+    }
+    Ok(Some(out))
+}
+
 #[tauri::command]
 async fn secret_get(state: State<'_, AppState>, id: String) -> R<Option<String>> {
     state.secrets.get(&id).await
@@ -868,7 +883,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
-            open_path, secret_has, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
+            open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
             vault_change_password, vault_entries, sync_status, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
             import_file, answer, ssh_open, ssh_input, ssh_resize, ssh_close, sftp_open_shared, sftp_connect,
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,

@@ -39,6 +39,11 @@ Programmordner unter Windows). Es wird je Tab gestartet und beendet sich mit dem
 * **VNC** über vnc-rs: VNC-Passwort, Tight/ZRLE/CopyRect, Zeiger und Zwischenablage.
 * Text wird als Unicode übertragen und kommt damit unabhängig vom Tastaturlayout an;
   Tastenkürzel (Strg/Alt/Win + Taste) gehen als Scancode (Layout: deutsch, sonst je Verbindung).
+* **Geschwindigkeit:** Die Oberfläche holt das Bild direkt per WebSocket vom Modul (nur
+  127.0.0.1, Einmal-Token). Bildbereiche werden parallel kodiert, sich schnell ändernde Flächen
+  als JPEG und nach kurzer Ruhe verlustfrei nachgeschärft. *Einstellungen › RDP-Darstellung*
+  „Schnell“ (Standard) lässt Hintergrundbild, Animationen und Fensterinhalt beim Ziehen weg.
+  Messwerte (Bilder/s, Datenrate, Verzögerung) stehen in `~/.cache/verbindungsmanager/vm-remote.log`.
 * Nicht enthalten (dafür „In eigenem Fenster öffnen“): Ton, Laufwerke, Drucker, Smartcards,
   RD-Gateway.
 
@@ -68,7 +73,9 @@ Domäne, Passwort, optional SSH-Schlüssel, Notiz). Ein Zugang wird ausgewählt
   Unterordnern. Ein Unterordner kann „Keiner – Vererbung hier unterbrechen“ wählen, eine
   Verbindung „Eigene Angaben (nicht erben)“.
 
-Ohne geerbten Zugang gelten wie bisher Benutzer und Passwort der Verbindung. Die Zugänge
+Ohne geerbten Zugang gelten wie bisher Benutzer und Passwort der Verbindung. Hat eine Verbindung ein eigenes
+Passwort gespeichert, zeigt der Baum ein Schlüssel-Symbol und die Übersicht „Eigenes Passwort in
+dieser Verbindung gespeichert“; bei geerbten Zugängen steht dort, welcher Zugang aus welchem Ordner greift. Die Zugänge
 stehen in `connections.json` (Feld `credentials`, ohne Geheimnisse) und werden mit der
 Sync-Datei geteilt; Passwort und Schlüssel liegen unter `cred:<id>` im Speicher für Zugangsdaten.
 

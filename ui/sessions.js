@@ -392,32 +392,28 @@ class GuacTab extends Tab {
     setTimeout(() => this.start(), 30);
   }
   start() {
-    const G = Guacamole, tab = this;
     this.statusWrap.style.display = 'none'; this.box.style.display = '';
     clear(this.screen); this.gmsg.style.display = ''; this.gmsg.textContent = 'Verbinde …';
     this.setLoading(true); this.setOffline(false); this.failed = false;
-    function BridgeTunnel() {
-      G.Tunnel.call(this);
-      const t = this, parser = new G.Parser();
-      parser.oninstruction = (op, args) => {
-        // eigene Anweisungen von vm-remote
-        if (op === 'x-cursor') return tab.setCursor(args);
-        if (op === 'x-closed') return tab.fail(args[0] || 'Die Verbindung wurde beendet.', false);
-        if (op === 'error') return tab.fail(args[0] || 'Unbekannter Fehler');
-        if (t.oninstruction) t.oninstruction(op, args);
-      };
-      const setState = s => { if (t.state !== s) { t.state = s; if (t.onstatechange) t.onstatechange(s); } };
-      this.connect = () => setState(G.Tunnel.State.OPEN);
-      this.disconnect = () => { setState(G.Tunnel.State.CLOSED); invoke('guac_close', {tab: tab.id}); };
-      this.sendMessage = (...args) => {
-        if (!args.length) return;
-        invoke('guac_send', {tab: tab.id, data: args.map(a => { const s = String(a); return [...s].length + '.' + s; }).join(',') + ';'});
-      };
-      this.receive = s => parser.receive(s);
-      this.closed = () => setState(G.Tunnel.State.CLOSED);
-    }
-    BridgeTunnel.prototype = Object.create(G.Tunnel.prototype);
-    const tunnel = this.tunnel = new BridgeTunnel();
+    const ch = new Channel();
+    ch.onmessage = ev => {
+      // vm-remote lauscht auf einem lokalen WebSocket – Bilddaten laufen direkt dorthin
+      if (ev.type === 'socket') this.attach(ev.url);
+      else if (ev.type === 'closed') this.fail(ev.reason, false);
+      else if (ev.type === 'error') this.fail(ev.message);
+    };
+    const w = Math.max(320, this.box.clientWidth), hgt = Math.max(240, this.box.clientHeight);
+    withUnlock(() => invoke('guac_open', {tab: this.id, conn: effConn(this.conn), password: this.password || null, width: w, height: hgt,
+      dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: freshChannel(ch)})).catch(e => this.fail(String(e)));
+    this.box.focus();
+  }
+  attach(url) {
+    const G = Guacamole;
+    if (this.failed) return;
+    const [base, query] = url.split('?');
+    const tunnel = this.tunnel = new G.WebSocketTunnel(base);
+    tunnel.receiveTimeout = 20000;
+    this.gmsg.textContent = 'Verbunden – warte auf Bild …';
     const client = this.client = new G.Client(tunnel);
     const display = this.display = client.getDisplay();
     const el = display.getElement();
@@ -441,17 +437,15 @@ class GuacTab extends Tab {
     };
     kb.onkeyup = ks => client.sendKeyEvent(0, ks);
     this.box.addEventListener('blur', () => kb.reset());
-    client.connect('');
-    const ch = new Channel();
-    ch.onmessage = ev => {
-      if (ev.type === 'data') tunnel.receive(ev.text);
-      else if (ev.type === 'ready') this.gmsg.textContent = 'Verbunden – warte auf Bild …';
-      else if (ev.type === 'closed') { tunnel.closed(); this.fail(ev.reason, false); }
-      else if (ev.type === 'error') { tunnel.closed(); this.fail(ev.message); }
+    // eigene Anweisungen von vm-remote abfangen (der Client hat oninstruction gerade gesetzt)
+    const orig = tunnel.oninstruction;
+    tunnel.oninstruction = (op, args) => {
+      if (op === 'x-cursor') return this.setCursor(args);
+      if (op === 'x-closed') return this.fail(args[0] || 'Die Verbindung wurde beendet.', false);
+      if (op === 'error') return this.fail(args[0] || 'Unbekannter Fehler');
+      orig(op, args);
     };
-    const w = Math.max(320, this.box.clientWidth), hgt = Math.max(240, this.box.clientHeight);
-    withUnlock(() => invoke('guac_open', {tab: this.id, conn: effConn(this.conn), password: this.password || null, width: w, height: hgt,
-      dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: freshChannel(ch)})).catch(e => this.fail(String(e)));
+    client.connect(query);
     this.box.focus();
   }
   setCursor([mode, hx, hy, png]) {

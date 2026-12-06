@@ -41,14 +41,65 @@ fn parse(buf: &str, mut pos: usize) -> Option<(Vec<String>, usize)> {
     }
 }
 
+/// Zerlegt Guacamole-Anweisungen der Oberfläche (aus stdin oder WebSocket) in `Input`
+#[derive(Default)]
+pub struct InParser {
+    buf: String,
+    clip: HashMap<String, String>,
+}
+
+impl InParser {
+    /// Text anhängen; fertige Eingaben nach `out`, Antworten auf Pings (WebSocket-Tunnel) nach `replies`
+    pub fn feed(&mut self, data: &str, out: &mut Vec<Input>, replies: &mut Vec<String>) {
+        self.buf.push_str(data);
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut pos = 0;
+        while let Some((el, np)) = parse(&self.buf, pos) {
+            pos = np;
+            let num = |i: usize| el.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+            let ev = match el[0].as_str() {
+                // interne Anweisung des WebSocket-Tunnels: Ping unverändert zurückschicken
+                "" => {
+                    if el.get(1).map(String::as_str) == Some("ping") {
+                        let refs: Vec<&str> = el.iter().map(String::as_str).collect();
+                        replies.push(encode(&refs));
+                    }
+                    None
+                }
+                "mouse" => Some(Input::Mouse { x: num(1) as i32, y: num(2) as i32, mask: num(3) as u32 }),
+                "key" => Some(Input::Key { keysym: num(1) as u32, down: num(2) != 0 }),
+                "size" => Some(Input::Size { w: num(1).clamp(200, 8192) as u16, h: num(2).clamp(200, 8192) as u16 }),
+                "clipboard" => {
+                    if el.get(2).is_some_and(|m| m.starts_with("text/")) {
+                        self.clip.insert(el[1].clone(), String::new());
+                    }
+                    None
+                }
+                "blob" => {
+                    if let (Some(acc), Some(data)) = (self.clip.get_mut(&el[1]), el.get(2)) {
+                        if let Ok(bytes) = b64.decode(data) {
+                            acc.push_str(&String::from_utf8_lossy(&bytes));
+                        }
+                    }
+                    None
+                }
+                "end" => self.clip.remove(&el[1]).map(Input::Clipboard),
+                "disconnect" => Some(Input::Disconnect),
+                "sync" => Some(Input::Ack(num(1) as u64)),
+                _ => None,
+            };
+            if let Some(ev) = ev { out.push(ev); }
+        }
+        self.buf.drain(..pos);
+    }
+}
+
 /// Liest stdin (blockierend) und übersetzt die Anweisungen in `Input`
 pub fn read_input(tx: mpsc::UnboundedSender<Input>) {
     let mut stdin = std::io::stdin().lock();
     let mut raw = vec![0u8; 65536];
     let mut pending: Vec<u8> = Vec::new();
-    let mut buf = String::new();
-    let mut clip: HashMap<String, String> = HashMap::new();
-    let b64 = base64::engine::general_purpose::STANDARD;
+    let mut parser = InParser::default();
     loop {
         let n = match stdin.read(&mut raw) {
             Ok(0) | Err(_) => { let _ = tx.send(Input::Disconnect); return; }
@@ -56,39 +107,12 @@ pub fn read_input(tx: mpsc::UnboundedSender<Input>) {
         };
         pending.extend_from_slice(&raw[..n]);
         let valid = match std::str::from_utf8(&pending) { Ok(t) => t.len(), Err(e) => e.valid_up_to() };
-        buf.push_str(std::str::from_utf8(&pending[..valid]).unwrap());
-        pending.drain(..valid);
-        let mut pos = 0;
-        while let Some((el, np)) = parse(&buf, pos) {
-            pos = np;
-            let num = |i: usize| el.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-            let ev = match el[0].as_str() {
-                "mouse" => Some(Input::Mouse { x: num(1) as i32, y: num(2) as i32, mask: num(3) as u32 }),
-                "key" => Some(Input::Key { keysym: num(1) as u32, down: num(2) != 0 }),
-                "size" => Some(Input::Size { w: num(1).clamp(200, 8192) as u16, h: num(2).clamp(200, 8192) as u16 }),
-                "clipboard" => {
-                    if el.get(2).is_some_and(|m| m.starts_with("text/")) {
-                        clip.insert(el[1].clone(), String::new());
-                    }
-                    None
-                }
-                "blob" => {
-                    if let (Some(acc), Some(data)) = (clip.get_mut(&el[1]), el.get(2)) {
-                        if let Ok(bytes) = b64.decode(data) {
-                            acc.push_str(&String::from_utf8_lossy(&bytes));
-                        }
-                    }
-                    None
-                }
-                "end" => clip.remove(&el[1]).map(Input::Clipboard),
-                "disconnect" => Some(Input::Disconnect),
-                _ => None,
-            };
-            if let Some(ev) = ev {
-                if tx.send(ev).is_err() { return; }
-            }
+        let text = String::from_utf8(pending.drain(..valid).collect()).unwrap();
+        let (mut evs, mut replies) = (Vec::new(), Vec::new());
+        parser.feed(&text, &mut evs, &mut replies);
+        for ev in evs {
+            if tx.send(ev).is_err() { return; }
         }
-        buf.drain(..pos);
     }
 }
 
@@ -119,13 +143,16 @@ pub struct Screen {
     stream: u32,
     start: Instant,
     pub out: Out,
+    // Messwerte fürs Protokoll: Frames, Bilder (png/jpeg), Bytes, Pixel, Kodierzeit
+    st: (u64, u64, u64, u64, u64, Duration, Instant),
+    lat: (u64, u64, u64), // Anzahl, Summe, Maximum der Anzeige-Verzögerung (ms)
 }
 
 impl Screen {
     pub fn new(out: Out) -> Self {
         Screen { w: 0, h: 0, dirty: vec![], lossy: vec![],
                  last_flush: Instant::now() - Duration::from_secs(5), last_change: Instant::now(),
-                 stream: 0, start: Instant::now(), out }
+                 stream: 0, start: Instant::now(), out, st: (0, 0, 0, 0, 0, Duration::ZERO, Instant::now()), lat: (0, 0, 0) }
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -158,10 +185,18 @@ impl Screen {
 
     pub fn has_dirty(&self) -> bool { !self.dirty.is_empty() }
 
+    /// Bestätigung der Oberfläche: Bild mit Zeitstempel `ts` ist angezeigt
+    pub fn ack(&mut self, ts: u64) {
+        let now = self.start.elapsed().as_millis() as u64;
+        if ts > now { return; }
+        let d = now - ts;
+        self.lat = (self.lat.0 + 1, self.lat.1 + d, self.lat.2.max(d));
+    }
+
     /// Zeit bis zum nächsten sinnvollen flush (Bildrate ~30/s; Nachschärfen nach Ruhe)
     pub fn next_due(&self) -> Duration {
         if !self.dirty.is_empty() {
-            Duration::from_millis(33).saturating_sub(self.last_flush.elapsed())
+            Duration::from_millis(16).saturating_sub(self.last_flush.elapsed())
         } else if !self.lossy.is_empty() {
             Duration::from_millis(350).saturating_sub(self.last_change.elapsed())
         } else {
@@ -171,46 +206,71 @@ impl Screen {
 
     /// Geänderte Bereiche aus dem Bildpuffer (RGBA bzw. BGRA, Zeilenlänge = w) senden
     pub fn flush(&mut self, fb: &[u8], bgr: bool) {
-        let mut s = String::new();
         let busy = self.last_flush.elapsed() < Duration::from_millis(150);
         let rects: Vec<Rect> = std::mem::take(&mut self.dirty);
         let total: u64 = rects.iter().map(|r| r.area()).sum();
-        for r in &rects {
-            // große, sich schnell ändernde Flächen (Videos, Verschieben) als JPEG, sonst verlustfrei
-            let lossy = busy && total > 120_000 && r.area() > 20_000;
-            self.img(&mut s, fb, bgr, *r, lossy);
-            if lossy { self.lossy.push(*r); } else { self.lossy.retain(|l| !(r.x <= l.x && r.y <= l.y && r.right() >= l.right() && r.bottom() >= l.bottom())); }
+        // große, sich schnell ändernde Flächen (Videos, Scrollen) als JPEG, sonst verlustfrei
+        let mut jobs: Vec<(Rect, bool)> = rects.iter().map(|r| (*r, busy && total > 120_000 && r.area() > 20_000)).collect();
+        for (r, lossy) in &jobs {
+            if *lossy { self.lossy.push(*r); } else { self.lossy.retain(|l| !(r.x <= l.x && r.y <= l.y && r.right() >= l.right() && r.bottom() >= l.bottom())); }
         }
         // nach einer Ruhepause JPEG-Bereiche verlustfrei nachschärfen
         if rects.is_empty() && !self.lossy.is_empty() && self.last_change.elapsed() >= Duration::from_millis(350) {
-            let l = std::mem::take(&mut self.lossy);
-            let all = l.into_iter().reduce(|a, b| a.union(&b)).unwrap();
-            self.img(&mut s, fb, bgr, all, false);
+            let all = std::mem::take(&mut self.lossy).into_iter().reduce(|a, b| a.union(&b)).unwrap();
+            jobs.push((all, false));
+        }
+        if jobs.is_empty() { return; }
+        // große Bereiche in Streifen teilen, damit alle Kerne mitarbeiten
+        let mut parts: Vec<(Rect, bool)> = Vec::new();
+        for (r, lossy) in jobs {
+            let bands = ((r.area() / 150_000) as u32).clamp(1, 8).min(r.h / 16).max(1);
+            let step = r.h.div_ceil(bands);
+            let mut y = r.y;
+            while y < r.bottom() {
+                let h = step.min(r.bottom() - y);
+                parts.push((Rect { x: r.x, y, w: r.w, h }, lossy));
+                y += h;
+            }
+        }
+        let t0 = Instant::now();
+        let w = self.w;
+        let encoded: Vec<Option<(&'static str, Vec<u8>)>> = if parts.len() == 1 {
+            vec![encode_rect(fb, w, bgr, parts[0].0, parts[0].1)]
+        } else {
+            std::thread::scope(|sc| {
+                let hs: Vec<_> = parts.iter().map(|(r, l)| sc.spawn(move || encode_rect(fb, w, bgr, *r, *l))).collect();
+                hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+            })
+        };
+        self.st.5 += t0.elapsed();
+        let mut s = String::new();
+        for ((r, lossy), e) in parts.iter().zip(encoded) {
+            let Some((mime, data)) = e else { continue };
+            if *lossy { self.st.2 += 1 } else { self.st.1 += 1 }
+            self.st.3 += data.len() as u64 * 4 / 3;
+            self.st.4 += r.area();
+            self.stream = (self.stream + 1) % 512;
+            let sid = self.stream.to_string();
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
+            s.push_str(&encode(&["img", &sid, "14", "0", mime, &r.x.to_string(), &r.y.to_string()]));
+            s.push_str(&encode(&["blob", &sid, &b64]));
+            s.push_str(&encode(&["end", &sid]));
         }
         if s.is_empty() { return; }
+        self.st.0 += 1;
+        if self.st.6.elapsed() >= Duration::from_secs(10) {
+            let secs = self.st.6.elapsed().as_secs_f64();
+            eprintln!("vm-remote: {:.1} Bilder/s, {} PNG + {} JPEG, {:.1} MB/s, {:.1} MPixel/s, Kodieren {:.1} ms/Bild",
+                self.st.0 as f64 / secs, self.st.1, self.st.2, self.st.3 as f64 / secs / 1e6, self.st.4 as f64 / secs / 1e6,
+                self.st.5.as_secs_f64() * 1000.0 / self.st.0.max(1) as f64);
+            eprintln!("vm-remote: Anzeige-Verzögerung Ø {} ms, max {} ms ({} Bestätigungen)",
+                self.lat.1 / self.lat.0.max(1), self.lat.2, self.lat.0);
+            self.st = (0, 0, 0, 0, 0, Duration::ZERO, Instant::now());
+            self.lat = (0, 0, 0);
+        }
         s.push_str(&encode(&["sync", &self.start.elapsed().as_millis().to_string()]));
         self.out.send(s);
         self.last_flush = Instant::now();
-    }
-
-    fn img(&mut self, s: &mut String, fb: &[u8], bgr: bool, r: Rect, lossy: bool) {
-        let (r_i, b_i) = if bgr { (2, 0) } else { (0, 2) };
-        let mut rgb = Vec::with_capacity((r.w * r.h * 3) as usize);
-        for y in r.y..r.y + r.h {
-            let row = ((y * self.w + r.x) * 4) as usize;
-            let Some(line) = fb.get(row..row + (r.w * 4) as usize) else { return };
-            for px in line.chunks_exact(4) {
-                rgb.extend_from_slice(&[px[r_i], px[1], px[b_i]]);
-            }
-        }
-        let (mime, data) = if lossy { ("image/jpeg", jpeg(&rgb, r.w, r.h)) } else { ("image/png", png(&rgb, r.w, r.h)) };
-        let Some(data) = data else { return };
-        self.stream = (self.stream + 1) % 512;
-        let sid = self.stream.to_string();
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
-        s.push_str(&encode(&["img", &sid, "14", "0", mime, &r.x.to_string(), &r.y.to_string()]));
-        s.push_str(&encode(&["blob", &sid, &b64]));
-        s.push_str(&encode(&["end", &sid]));
     }
 
     /// Mauszeiger setzen: RGBA-Bild mit Hotspot (eigene Anweisung, siehe sessions.js)
@@ -239,13 +299,28 @@ impl Screen {
     }
 }
 
+/// Bereich aus dem Bildpuffer als PNG bzw. JPEG kodieren
+fn encode_rect(fb: &[u8], w: u32, bgr: bool, r: Rect, lossy: bool) -> Option<(&'static str, Vec<u8>)> {
+    let (r_i, b_i) = if bgr { (2, 0) } else { (0, 2) };
+    let mut rgb = Vec::with_capacity((r.w * r.h * 3) as usize);
+    for y in r.y..r.y + r.h {
+        let row = ((y * w + r.x) * 4) as usize;
+        let line = fb.get(row..row + (r.w * 4) as usize)?;
+        for px in line.chunks_exact(4) {
+            rgb.extend_from_slice(&[px[r_i], px[1], px[b_i]]);
+        }
+    }
+    if lossy { Some(("image/jpeg", jpeg(&rgb, r.w, r.h)?)) } else { Some(("image/png", png(&rgb, r.w, r.h)?)) }
+}
+
 fn png(rgb: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let mut v = Vec::with_capacity(rgb.len() / 4);
     {
         let mut e = png::Encoder::new(&mut v, w, h);
         e.set_color(png::ColorType::Rgb);
         e.set_depth(png::BitDepth::Eight);
-        e.set_compression(png::Compression::Fast);
+        e.set_compression(png::Compression::Fastest);
+        e.set_filter(png::Filter::Up);
         let mut wr = e.write_header().ok()?;
         wr.write_image_data(rgb).ok()?;
     }

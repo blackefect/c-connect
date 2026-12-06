@@ -113,7 +113,14 @@ fn config(p: &Params, width: u16, height: u16) -> anyhow::Result<connector::Conf
         request_data: None,
         autologon: !p.password.is_empty(),
         enable_audio_playback: false,
-        performance_flags: PerformanceFlags::ENABLE_FONT_SMOOTHING | PerformanceFlags::ENABLE_DESKTOP_COMPOSITION,
+        // „Schnell“ (Standard): ohne Hintergrundbild, Animationen, Fensterinhalt beim Ziehen und
+        // Desktop-Effekte – spart viel Bildübertragung; Schrift-Glättung bleibt an
+        performance_flags: if p.quality == "full" {
+            PerformanceFlags::ENABLE_FONT_SMOOTHING | PerformanceFlags::ENABLE_DESKTOP_COMPOSITION
+        } else {
+            PerformanceFlags::ENABLE_FONT_SMOOTHING | PerformanceFlags::DISABLE_WALLPAPER | PerformanceFlags::DISABLE_FULLWINDOWDRAG
+                | PerformanceFlags::DISABLE_MENUANIMATIONS | PerformanceFlags::DISABLE_CURSOR_SHADOW
+        },
         license_cache: None,
         timezone_info: TimezoneInfo::default(),
         compression_type: None,
@@ -274,6 +281,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
                         }
                     }
                     Input::Size { w, h } => { want_size = Some((w, h)); }
+                    Input::Ack(ts) => screen.ack(ts),
                     Input::Clipboard(t) => {
                         local_clip = t;
                         if let Some(c) = stage.get_svc_processor_mut::<ironrdp::cliprdr::CliprdrClient>() {
@@ -330,6 +338,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
         for o in outputs {
             match o {
                 ActiveStageOutput::ResponseFrame(f) => writer.write_all(&f).await.context("Senden fehlgeschlagen")?,
+                ActiveStageOutput::GraphicsUpdate(r) if r.right == 0 && r.bottom == 0 => {}
                 ActiveStageOutput::GraphicsUpdate(r) => {
                     stats.0 += 1;
                     if stats.0 == 1 || stats.1.elapsed().as_secs() >= 10 {

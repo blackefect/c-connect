@@ -9,6 +9,7 @@ mod guac;
 mod keys;
 mod rdp;
 mod vnc;
+mod ws;
 
 use std::io::BufRead;
 use tokio::io::AsyncWriteExt;
@@ -24,6 +25,8 @@ pub struct Params {
     pub height: u16,
     pub dpi: u32,
     pub keyboard: String,
+    /// RDP-Optik: "fast" (ohne Hintergrund/Animationen) oder "full"
+    pub quality: String,
 }
 
 /// Eingaben aus der Oberfläche (bereits zerlegt)
@@ -32,6 +35,8 @@ pub enum Input {
     Key { keysym: u32, down: bool },
     Size { w: u16, h: u16 },
     Clipboard(String),
+    /// Oberfläche hat das Bild mit diesem Zeitstempel angezeigt
+    Ack(u64),
     Disconnect,
 }
 
@@ -44,6 +49,21 @@ impl Out {
     }
     pub fn error(&self, msg: &str) {
         self.send(guac::encode(&["error", msg, "519"]));
+    }
+}
+
+/// Rohrmodus: Anweisungen gebündelt auf stdout
+async fn write_stdout(mut orx: mpsc::UnboundedReceiver<String>) {
+    let mut so = tokio::io::stdout();
+    while let Some(first) = orx.recv().await {
+        let mut chunk = first;
+        while let Ok(more) = orx.try_recv() {
+            chunk.push_str(&more);
+            if chunk.len() > 1 << 20 { break; }
+        }
+        if so.write_all(chunk.as_bytes()).await.is_err() || so.flush().await.is_err() {
+            break;
+        }
     }
 }
 
@@ -74,30 +94,29 @@ fn main() {
         height: n("height", 800).clamp(200, 8192) as u16,
         dpi: n("dpi", 96) as u32,
         keyboard: s("keyboard"),
+        quality: s("quality"),
     };
 
+    let ws_token = s("wsToken");
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async move {
-        // stdout-Schreiber
-        let (otx, mut orx) = mpsc::unbounded_channel::<String>();
-        let writer = tokio::spawn(async move {
-            let mut so = tokio::io::stdout();
-            while let Some(first) = orx.recv().await {
-                let mut chunk = first;
-                while let Ok(more) = orx.try_recv() {
-                    chunk.push_str(&more);
-                    if chunk.len() > 1 << 20 { break; }
-                }
-                if so.write_all(chunk.as_bytes()).await.is_err() || so.flush().await.is_err() {
-                    break;
+        let (otx, orx) = mpsc::unbounded_channel::<String>();
+        let out = Out(otx);
+        let (itx, irx) = mpsc::unbounded_channel::<Input>();
+        // stdin: im Rohrmodus alle Eingaben, im WebSocket-Modus nur „disconnect“ vom Hauptprogramm
+        { let itx = itx.clone(); std::thread::spawn(move || guac::read_input(itx)); }
+
+        let writer = if ws_token.is_empty() {
+            tokio::spawn(write_stdout(orx))
+        } else {
+            match ws::serve(&ws_token, orx, itx.clone(), out.clone()).await {
+                Ok(h) => h,
+                Err(e) => {
+                    eprintln!("vm-remote: WebSocket: {e:#}");
+                    std::process::exit(3);
                 }
             }
-        });
-        let out = Out(otx);
-
-        // stdin-Leser: Guacamole-Anweisungen der Oberfläche
-        let (itx, irx) = mpsc::unbounded_channel::<Input>();
-        std::thread::spawn(move || guac::read_input(itx));
+        };
 
         let res = match kind.as_str() {
             "vnc" => vnc::run(p, out.clone(), irx).await,
@@ -108,6 +127,7 @@ fn main() {
             Err(e) => out.error(&format!("{e:#}")),
         }
         drop(out);
+        drop(itx);
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), writer).await;
     });
     std::process::exit(0);

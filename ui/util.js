@@ -2,7 +2,13 @@
 // Grundbausteine: Tauri-Anbindung, DOM, Symbole, Themes, Daten-Helfer
 
 const TAURI = window.__TAURI__;
-const invoke = (cmd, args) => TAURI.core.invoke(cmd, args);
+// Nach Änderungen an Passwörtern die Anzeige „eigenes Passwort“ im Baum auffrischen
+const SECRET_CMDS = new Set(['secret_set', 'secret_clear', 'vault_unlock', 'store_switch', 'vault_import']);
+const invoke = (cmd, args) => {
+  const p = TAURI.core.invoke(cmd, args);
+  if (SECRET_CMDS.has(cmd)) p.then(() => { if (typeof OwnPw !== 'undefined') OwnPw.refreshSoon(); }, () => {});
+  return p;
+};
 const Channel = TAURI.core.Channel;
 const listen = (ev, cb) => TAURI.event.listen(ev, cb);
 // Neuer Kanal mit demselben Empfänger. Wichtig bei Wiederholungen (z. B. nach dem

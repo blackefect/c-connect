@@ -14,8 +14,8 @@ use tokio::sync::mpsc;
 #[derive(Serialize, Clone)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum GuacEvent {
-    Ready,
-    Data { text: String },
+    /// WebSocket des Moduls, mit dem sich guacamole-common-js direkt verbindet
+    Socket { url: String },
     Closed { reason: String },
     Error { message: String },
 }
@@ -85,12 +85,15 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         return;
     };
     let kind = if s(&conn, "type") == "vnc" { "vnc" } else { "rdp" };
+    let token = uuid::Uuid::new_v4().simple().to_string();
     let default_port = if kind == "vnc" { 5900 } else { 3389 };
     let (host, port) = split_host(s(&conn, "host"), conn.get("port").and_then(|p| p.as_u64()), default_port);
     let params = serde_json::json!({
         "type": kind, "host": host, "port": port, "user": s(&conn, "user"), "domain": s(&conn, "domain"),
         "password": password.unwrap_or_default(), "width": width, "height": height, "dpi": dpi,
         "keyboard": s(&conn, "keyboard"),
+        "quality": state.settings.lock().unwrap().get("rdpQuality").and_then(|v| v.as_str()).unwrap_or("fast").to_string(),
+        "wsToken": token,
     });
     // Meldungen des Moduls (ohne Passwörter) für die Fehlersuche: ~/.cache/verbindungsmanager/vm-remote.log
     let log = dirs::cache_dir().map(|d| d.join("verbindungsmanager")).and_then(|d| {
@@ -116,32 +119,41 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         return;
     }
 
+    // Das Modul meldet seinen WebSocket-Port in der ersten Zeile; danach läuft alles direkt
+    // zwischen Oberfläche und Modul. Hier bleibt nur: Tab schließen → „disconnect“, Ende melden.
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     state.guac.lock().unwrap().insert(tab.clone(), tx);
-    let _ = events.send(GuacEvent::Ready);
-    let mut raw = vec![0u8; 1 << 16];
-    let mut pending: Vec<u8> = Vec::new();
-    let reason = loop {
-        tokio::select! {
-            r = stdout.read(&mut raw) => match r {
-                Ok(0) | Err(_) => break "Die Verbindung wurde beendet.".to_string(),
-                Ok(n) => {
-                    pending.extend_from_slice(&raw[..n]);
-                    let valid = match std::str::from_utf8(&pending) { Ok(t) => t.len(), Err(e) => e.valid_up_to() };
-                    if valid > 0 {
-                        let text = String::from_utf8(pending.drain(..valid).collect()).unwrap();
-                        let _ = events.send(GuacEvent::Data { text });
-                    }
+    let mut first = Vec::new();
+    let mut byte = [0u8; 1];
+    let port = loop {
+        match tokio::time::timeout(std::time::Duration::from_secs(10), stdout.read(&mut byte)).await {
+            Ok(Ok(1)) if byte[0] == b'\n' => break serde_json::from_slice::<Value>(&first).ok()
+                .and_then(|v| v.get("port").and_then(|p| p.as_u64())),
+            Ok(Ok(1)) => first.push(byte[0]),
+            _ => break None,
+        }
+    };
+    let reason = match port {
+        None => {
+            let _ = events.send(GuacEvent::Error { message: "Das RDP/VNC-Modul ist nicht gestartet.".into() });
+            String::new()
+        }
+        Some(port) => {
+            let _ = events.send(GuacEvent::Socket { url: format!("ws://127.0.0.1:{port}/?token={token}") });
+            let mut sink = vec![0u8; 4096];
+            loop {
+                tokio::select! {
+                    r = stdout.read(&mut sink) => if matches!(r, Ok(0) | Err(_)) { break "Die Verbindung wurde beendet.".to_string() },
+                    m = rx.recv() => match m {
+                        Some(d) => { let _ = stdin.write_all(d.as_bytes()).await; }
+                        None => {
+                            let _ = stdin.write_all(encode(&["disconnect"]).as_bytes()).await;
+                            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
+                            break "Getrennt.".into()
+                        }
+                    },
                 }
-            },
-            m = rx.recv() => match m {
-                Some(d) => if stdin.write_all(d.as_bytes()).await.is_err() { break "Die Verbindung wurde beendet.".into() },
-                None => {
-                    let _ = stdin.write_all(encode(&["disconnect"]).as_bytes()).await;
-                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
-                    break "Getrennt.".into()
-                }
-            },
+            }
         }
     };
     let _ = child.start_kill();
