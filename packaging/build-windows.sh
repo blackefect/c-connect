@@ -11,5 +11,35 @@ export PATH="$PWD/packaging/windows/bin:$HOME/.cargo/bin:$PATH"
 rustup target add x86_64-pc-windows-msvc >/dev/null
 docker build -q -t vm-win-builder packaging/windows >/dev/null
 packaging/windows/in-docker.sh sh -c 'command -v cargo-xwin >/dev/null || cargo install cargo-xwin --locked --root "$HOME/.cache/vm-xwin"'
-cargo tauri build --runner cargo-xwin-docker --target x86_64-pc-windows-msvc --bundles nsis
-mkdir -p dist && cp -v target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe dist/
+# Signieren (Authenticode), sobald ein Zertifikat da ist – anlegen mit packaging/windows/make-cert.sh.
+# Signiert wird selbst (Programm, vm-remote, Setup): Tauris signCommand will unter Linux die
+# NSIS-Plugins aus /usr/share/nsis signieren, NSIS liegt hier aber nur im Docker-Container.
+SIGN_DIR="${VM_SIGN_DIR:-$HOME/.config/verbindungsmanager-signing}"
+SIGN=0
+if [[ -r "$SIGN_DIR/codesign.key" ]]; then SIGN=1; else
+  echo "Hinweis: kein Signaturzertifikat in $SIGN_DIR – der Installer bleibt unsigniert." >&2
+fi
+sign() { (( SIGN )) && packaging/windows/sign.sh "$1" || true; }
+T=x86_64-pc-windows-msvc
+EXTBIN='{"bundle":{"externalBin":["binaries/vm-remote"]}}'
+
+# RDP/VNC-Modul für Windows bauen und signieren; Tauri installiert es neben das Programm
+packaging/windows/in-docker.sh cargo-xwin build --release --locked --target $T --manifest-path remote/Cargo.toml
+mkdir -p binaries && cp remote/target/$T/release/vm-remote.exe binaries/vm-remote-$T.exe
+sign binaries/vm-remote-$T.exe
+
+# Programm bauen und signieren, dann bündeln (ohne nachträgliches Patchen, sonst bricht die Signatur)
+cargo tauri build --runner cargo-xwin-docker --target $T --no-bundle --config "$EXTBIN"
+sign target/$T/release/verbindungsmanager.exe
+rm -f target/$T/release/bundle/nsis/*.exe
+cargo tauri bundle --target $T --bundles nsis --no-binary-patching --config "$EXTBIN"
+for f in target/$T/release/bundle/nsis/*.exe; do sign "$f"; done
+
+mkdir -p dist && cp -v target/$T/release/bundle/nsis/*.exe dist/
+if (( SIGN )); then
+  cp -v "$SIGN_DIR/Verbindungsmanager-Codesigning.cer" dist/
+  for f in target/$T/release/bundle/nsis/*.exe target/$T/release/verbindungsmanager.exe binaries/vm-remote-$T.exe; do
+    printf '%s: ' "$(basename "$f")"
+    packaging/windows/in-docker.sh osslsigncode verify -CAfile "$SIGN_DIR/codesign.crt" -in "$f" 2>&1 | grep -E "^Signature verification" || echo "NICHT signiert"
+  done
+fi

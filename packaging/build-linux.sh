@@ -11,10 +11,16 @@ VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 WANT="${*:-deb rpm appimage arch flatpak}"
 has() { [[ " $WANT " == *" $1 "* ]]; }
 
+# RDP/VNC-Modul (eigenes Teilprojekt, wird neben dem Programm installiert)
+(cd remote && cargo build --release --locked)
+TRIPLE=$(rustc -vV | sed -n 's/^host: //p')
+mkdir -p binaries && cp remote/target/release/vm-remote "binaries/vm-remote-$TRIPLE"
+EXTBIN='{"bundle":{"externalBin":["binaries/vm-remote"]}}'
+
 bundles=()
 for b in deb rpm appimage; do has $b && bundles+=("$b"); done
 if ((${#bundles[@]})); then
-  cargo tauri build --bundles "$(IFS=,; echo "${bundles[*]}")"
+  cargo tauri build --bundles "$(IFS=,; echo "${bundles[*]}")" --config "$EXTBIN"
   cp -v target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage "$DIST"/ 2>/dev/null || true
 elif has arch; then
   cargo build --release

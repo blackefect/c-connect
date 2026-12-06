@@ -1,6 +1,6 @@
-//! RDP und VNC im Tab über guacd (Apache Guacamole). Rust erledigt den Handshake
-//! inklusive Passwort; danach wird der Datenstrom an guacamole-common-js in der
-//! Oberfläche durchgereicht.
+//! RDP und VNC im Tab – ohne guacd. Das mitgelieferte Hilfsprogramm vm-remote (Teilprojekt
+//! remote/, IronRDP bzw. vnc-rs) spricht über stdin/stdout das Guacamole-Protokoll; dieser Teil
+//! startet es je Tab und reicht den Datenstrom an guacamole-common-js in der Oberfläche durch.
 
 use crate::AppState;
 use crate::ssh::split_host;
@@ -26,6 +26,7 @@ pub fn encode(elements: &[&str]) -> String {
 }
 
 /// Eine vollständige Anweisung ab `pos` lesen → (Elemente, neue Position).
+#[cfg_attr(not(test), allow(dead_code))]
 fn parse(buf: &str, mut pos: usize) -> Option<(Vec<String>, usize)> {
     let mut elems = Vec::new();
     loop {
@@ -53,134 +54,92 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("")
 }
 
+/// Pfad des mitgelieferten Hilfsprogramms vm-remote (RDP/VNC)
+fn helper_path() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { "vm-remote.exe" } else { "vm-remote" };
+    if let Ok(p) = std::env::var("VM_REMOTE") {
+        return Some(p.into());
+    }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
+        let p = dir.join(name);
+        if p.is_file() { return Some(p); }
+        // macOS-App-Bundle: Contents/MacOS
+        let p = dir.join("../Resources").join(name);
+        if p.is_file() { return Some(p); }
+    }
+    // Entwicklung: im Teilprojekt remote/ gebaut
+    #[cfg(debug_assertions)]
+    for prof in ["debug", "release"] {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("remote/target").join(prof).join(name);
+        if p.is_file() { return Some(p); }
+    }
+    None
+}
+
 pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Option<String>,
                  width: u32, height: u32, dpi: u32, events: Channel<GuacEvent>) {
     let state = app.state::<AppState>();
-    let guacd = state.settings.lock().unwrap().get("guacd").and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1:4822").to_string();
-    let (ghost, gport) = split_host(&guacd, None, 4822);
-    let mut sock = match tokio::time::timeout(std::time::Duration::from_secs(10),
-                                              tokio::net::TcpStream::connect((ghost.as_str(), gport))).await {
-        Ok(Ok(s)) => s,
-        _ => {
-            let _ = events.send(GuacEvent::Error { message: format!(
-                "guacd ist unter {guacd} nicht erreichbar.\n\nIn der Testumgebung starten mit: \
-                 docker compose up -d guacd\noder guacamole-server installieren und guacd starten.") });
-            return;
-        }
+    let Some(helper) = helper_path() else {
+        let _ = events.send(GuacEvent::Error { message:
+            "Das RDP/VNC-Modul (vm-remote) fehlt. Bitte den Verbindungsmanager neu installieren.".into() });
+        return;
     };
-    let _ = sock.set_nodelay(true);
     let kind = if s(&conn, "type") == "vnc" { "vnc" } else { "rdp" };
     let default_port = if kind == "vnc" { 5900 } else { 3389 };
     let (host, port) = split_host(s(&conn, "host"), conn.get("port").and_then(|p| p.as_u64()), default_port);
-    if sock.write_all(encode(&["select", kind]).as_bytes()).await.is_err() {
+    let params = serde_json::json!({
+        "type": kind, "host": host, "port": port, "user": s(&conn, "user"), "domain": s(&conn, "domain"),
+        "password": password.unwrap_or_default(), "width": width, "height": height, "dpi": dpi,
+        "keyboard": s(&conn, "keyboard"),
+    });
+    let mut cmd = tokio::process::Command::new(&helper);
+    cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = events.send(GuacEvent::Error { message: format!("RDP/VNC-Modul lässt sich nicht starten ({}): {e}", helper.display()) });
+            return;
+        }
+    };
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    if stdin.write_all(format!("{params}\n").as_bytes()).await.is_err() {
+        let _ = events.send(GuacEvent::Error { message: "RDP/VNC-Modul antwortet nicht.".into() });
         return;
     }
 
-    // --- Handshake ---------------------------------------------------------
-    let mut buf = String::new();
-    let mut raw = vec![0u8; 65536];
-    let mut pending_bytes: Vec<u8> = Vec::new();
-    let mut ready = false;
-    let mut rest = String::new();
-    while !ready {
-        let n = match sock.read(&mut raw).await {
-            Ok(0) | Err(_) => {
-                let _ = events.send(GuacEvent::Error { message: "guacd hat die Verbindung beendet.".into() });
-                return;
-            }
-            Ok(n) => n,
-        };
-        pending_bytes.extend_from_slice(&raw[..n]);
-        let valid = match std::str::from_utf8(&pending_bytes) {
-            Ok(t) => t.len(),
-            Err(e) => e.valid_up_to(),
-        };
-        buf.push_str(std::str::from_utf8(&pending_bytes[..valid]).unwrap());
-        pending_bytes.drain(..valid);
-        let mut pos = 0;
-        while let Some((el, np)) = parse(&buf, pos) {
-            pos = np;
-            match el[0].as_str() {
-                "args" => {
-                    let values = |name: &str| -> String {
-                        match name {
-                            "hostname" => host.clone(),
-                            "port" => port.to_string(),
-                            "username" => s(&conn, "user").to_string(),
-                            "password" => password.clone().unwrap_or_default(),
-                            "domain" => s(&conn, "domain").to_string(),
-                            "security" => "any".into(),
-                            "ignore-cert" => "true".into(),
-                            "resize-method" => "display-update".into(),
-                            "server-layout" => match s(&conn, "keyboard") { "" => "de-de-qwertz".into(), k => k.into() },
-                            "timezone" => "Europe/Berlin".into(),
-                            "enable-font-smoothing" => "true".into(),
-                            "disable-audio" => "true".into(),
-                            "client-name" => "Verbindungsmanager".into(),
-                            "clipboard-encoding" => "UTF-8".into(),
-                            _ => String::new(),
-                        }
-                    };
-                    let mut out = String::new();
-                    out += &encode(&["size", &width.to_string(), &height.to_string(), &dpi.to_string()]);
-                    out += &encode(&["audio"]);
-                    out += &encode(&["video"]);
-                    out += &encode(&["image", "image/png", "image/jpeg", "image/webp"]);
-                    let reply: Vec<String> = el[1..].iter()
-                        .map(|n| if n.starts_with("VERSION_") { n.clone() } else { values(n) }).collect();
-                    let mut connect: Vec<&str> = vec!["connect"];
-                    connect.extend(reply.iter().map(|s| s.as_str()));
-                    out += &encode(&connect);
-                    if sock.write_all(out.as_bytes()).await.is_err() {
-                        return;
-                    }
-                }
-                "error" => {
-                    let _ = events.send(GuacEvent::Error { message: format!("guacd meldet: {}",
-                        el.get(1).cloned().unwrap_or_else(|| "Fehler".into())) });
-                    return;
-                }
-                "ready" => {
-                    ready = true;
-                    rest = buf[pos..].to_string();
-                    break;
-                }
-                _ => {}
-            }
-        }
-        if !ready {
-            buf.drain(..pos);
-        }
-    }
-
-    // --- Datenstrom ----------------------------------------------------------
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     state.guac.lock().unwrap().insert(tab.clone(), tx);
     let _ = events.send(GuacEvent::Ready);
-    if !rest.is_empty() {
-        let _ = events.send(GuacEvent::Data { text: rest });
-    }
-    let (mut rd, mut wr) = sock.into_split();
+    let mut raw = vec![0u8; 1 << 16];
+    let mut pending: Vec<u8> = Vec::new();
     let reason = loop {
         tokio::select! {
-            r = rd.read(&mut raw) => match r {
+            r = stdout.read(&mut raw) => match r {
                 Ok(0) | Err(_) => break "Die Verbindung wurde beendet.".to_string(),
                 Ok(n) => {
-                    pending_bytes.extend_from_slice(&raw[..n]);
-                    let valid = match std::str::from_utf8(&pending_bytes) { Ok(t) => t.len(), Err(e) => e.valid_up_to() };
+                    pending.extend_from_slice(&raw[..n]);
+                    let valid = match std::str::from_utf8(&pending) { Ok(t) => t.len(), Err(e) => e.valid_up_to() };
                     if valid > 0 {
-                        let text = String::from_utf8(pending_bytes.drain(..valid).collect()).unwrap();
+                        let text = String::from_utf8(pending.drain(..valid).collect()).unwrap();
                         let _ = events.send(GuacEvent::Data { text });
                     }
                 }
             },
             m = rx.recv() => match m {
-                Some(d) => if wr.write_all(d.as_bytes()).await.is_err() { break "Verbindung zu guacd verloren.".into() },
-                None => break "Getrennt.".into(),
+                Some(d) => if stdin.write_all(d.as_bytes()).await.is_err() { break "Die Verbindung wurde beendet.".into() },
+                None => {
+                    let _ = stdin.write_all(encode(&["disconnect"]).as_bytes()).await;
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
+                    break "Getrennt.".into()
+                }
             },
         }
     };
+    let _ = child.start_kill();
     state.guac.lock().unwrap().remove(&tab);
     let _ = events.send(GuacEvent::Closed { reason });
 }

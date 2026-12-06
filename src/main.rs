@@ -67,6 +67,8 @@ async fn load_state(state: State<'_, AppState>) -> R<Value> {
         "customThemes": store::load_custom_themes(),
         "icons": store::list_icons(),
         "platform": std::env::consts::OS,
+        // Optik: je Betriebssystem; zum Testen per VM_LOOK=windows|macos|linux umstellbar
+        "look": std::env::var("VM_LOOK").unwrap_or_else(|_| std::env::consts::OS.to_string()),
         "rounded": ROUNDED.load(std::sync::atomic::Ordering::Relaxed),
         "configDir": store::config_dir(),
         "downloadDir": store::download_dir(),
@@ -162,9 +164,12 @@ async fn secret_clear(state: State<'_, AppState>, id: String) -> R<()> {
 
 fn vault_status_of(state: &AppState) -> Value {
     let v = state.secrets.vault.lock().unwrap();
+    // Restzeit bis zur automatischen Sperre (Sekunden), nur wenn entsperrt und aktiv
+    let lock_in = (v.is_unlocked() && v.auto_lock_min > 0)
+        .then(|| (v.auto_lock_min * 60).saturating_sub(v.last_use.elapsed().as_secs()));
     json!({"exists": v.exists(), "unlocked": v.is_unlocked(),
            "count": v.entries.as_ref().map(|e| e.len()), "backend": state.secrets.backend(),
-           "file": v.file, "autoLock": v.auto_lock_min})
+           "file": v.file, "autoLock": v.auto_lock_min, "lockIn": lock_in})
 }
 
 #[tauri::command]

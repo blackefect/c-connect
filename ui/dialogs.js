@@ -149,8 +149,9 @@ function updateVaultButton() {
   const own = S.vault.backend === 'vault';
   b.classList.remove('hidden');
   clear(b).append(ico(!own ? 'key' : S.vault.unlocked ? 'unlock' : 'lock'));
+  const auto = S.vault.autoLock ? ` · sperrt nach ${S.vault.autoLock} Min. ohne Zugriff` : '';
   b.title = !own ? 'Passworttresor öffnen (Strg+Umschalt+P)'
-    : S.vault.unlocked ? `Passworttresor öffnen – entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''} (Strg+Umschalt+P)`
+    : S.vault.unlocked ? `Passworttresor öffnen – entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''}${auto} (Strg+Umschalt+P)`
                        : 'Passworttresor öffnen – gesperrt (Strg+Umschalt+P)';
   document.dispatchEvent(new CustomEvent('vaultchange'));
 }

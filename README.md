@@ -7,9 +7,9 @@ bisherigen Python/GTK-Version in Rust. Läuft unter **Linux, Windows und macOS**
 
 | Teil | Technik |
 |---|---|
-| Kern (`src/`) | Rust: SSH/SFTP mit [russh](https://crates.io/crates/russh), guacd-Brücke, Tresor, Export |
+| Kern (`src/`) | Rust: SSH/SFTP mit [russh](https://crates.io/crates/russh), Tresor, Sync, Export |
 | Oberfläche (`ui/`) | HTML/CSS/JS in Tauri 2 (System-Webansicht), Terminal: xterm.js |
-| RDP/VNC im Tab | guacd (Apache Guacamole) + guacamole-common-js |
+| RDP/VNC im Tab | eingebautes Modul `vm-remote` (`remote/`: [IronRDP](https://github.com/Devolutions/IronRDP), [vnc-rs](https://crates.io/crates/vnc-rs)) + guacamole-common-js |
 | Web-Oberflächen | eingebettete Webansicht je Tab (Tauri Multi-Webview) |
 | Zugangsdaten | Systemspeicher (GNOME-Schlüsselbund / Windows-Anmeldeinformationen / macOS-Schlüsselbund) oder eigener Tresor |
 
@@ -19,8 +19,31 @@ Dateiformate sind **kompatibel** mit der bisherigen Version: `connections.json`,
 ## Oberfläche
 
 Angelehnt an Royal TSX unter macOS: keine eigene Titelleiste (Kopfleiste zum Verschieben,
-Doppelklick maximiert, unter Linux/Windows Fensterknöpfe rechts wie in einer GTK-Kopfleiste, unter macOS die Ampel des Systems), Quellliste mit
+Doppelklick maximiert, unter Linux Fensterknöpfe rechts wie in einer GTK-Kopfleiste, unter macOS die Ampel des Systems), Quellliste mit
 farbigen Symbolkacheln, Fenstertabs, schlanke Linien-Symbole.
+
+Unter **Windows** folgt die Oberfläche dem Fluent-Design von Windows 11: Segoe UI, eckige
+Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Unterstrich,
+Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
+Zum Ansehen unter Linux: `VM_LOOK=windows verbindungsmanager`.
+
+## RDP und VNC im Tab
+
+RDP und VNC laufen ohne guacd, Docker oder sonstige Dienste: Der Installer bringt das kleine
+Hilfsprogramm `vm-remote` mit (neben dem Hauptprogramm, z. B. `/usr/bin/vm-remote` bzw. im
+Programmordner unter Windows). Es wird je Tab gestartet und beendet sich mit dem Tab.
+
+* **RDP** über IronRDP: TLS und NLA (CredSSP/NTLM), Auflösung passt sich der Tab-Größe an,
+  Mauszeiger des Servers, Zwischenablage (Text) in beide Richtungen. Ohne hinterlegtes
+  Passwort erscheint der Anmeldebildschirm des Servers (sofern er ohne NLA erlaubt ist).
+* **VNC** über vnc-rs: VNC-Passwort, Tight/ZRLE/CopyRect, Zeiger und Zwischenablage.
+* Text wird als Unicode übertragen und kommt damit unabhängig vom Tastaturlayout an;
+  Tastenkürzel (Strg/Alt/Win + Taste) gehen als Scancode (Layout: deutsch, sonst je Verbindung).
+* Nicht enthalten (dafür „In eigenem Fenster öffnen“): Ton, Laufwerke, Drucker, Smartcards,
+  RD-Gateway.
+
+`vm-remote` ist ein eigenes Cargo-Projekt unter `remote/`, weil IronRDP Vorabversionen von
+Krypto-Bibliotheken festlegt, die sich nicht mit russh im Hauptprogramm vertragen.
 
 Der SFTP-Dateibereich neben dem SSH-Terminal wird unter *Einstellungen › Verbindungen*
 als Standard ein- und ausgeschaltet; je Verbindung lässt sich im Bearbeiten-Dialog „Immer öffnen“ oder „Nie öffnen“ festlegen (Feld `sftpPanel`). Änderungen wirken sofort auch auf offene SSH-Tabs.
@@ -51,8 +74,16 @@ Sync-Datei geteilt; Passwort und Schlüssel liegen unter `cred:<id>` im Speicher
 
 ### Ende einer SSH-Verbindung
 
-Endet eine SSH-Sitzung (Abmeldung, Abbruch, Fehler), fragt der Tab nach: **Neu verbinden**
-(Enter) oder **Tab schließen** (Esc).
+Endet eine SSH-Sitzung (Abmeldung, Abbruch, Fehler), zeigt der Tab den Grund und erklärt die
+beiden Knöpfe: **Neu verbinden** (Enter) baut die Sitzung mit denselben Zugangsdaten wieder
+auf – samt Dateibereich –, **Tab schließen** (Esc) schließt den Tab. RDP-, VNC- und externe
+Tabs zeigen am Ende ebenso „Tab schließen“ und „Neu verbinden“.
+
+### Automatische Sperre
+
+Der eigene Tresor sperrt sich nach einer einstellbaren Zeit ohne Zugriff (Standard 15 Minuten,
+„nie“ möglich). Einstellbar unter *Einstellungen › Zugangsdaten* oder direkt in der
+Tresorverwaltung; dort steht auch, wann er sich voraussichtlich sperrt.
 
 ## Synchronisation zwischen Rechnern
 
@@ -70,7 +101,7 @@ gewinnt die Sync-Datei; der lokale Stand landet als Kopie in `sync-konflikte/`.
 
 Synchronisiert werden Verbindungen und Ordner, der eigene Tresor (weiterhin mit dem
 Masterpasswort verschlüsselt), Themes, eigene Symbole und gemeinsame Einstellungen.
-Rechnerspezifisch bleiben Terminal-Schriftart, guacd-Adresse, SSH-Agent, Breite der
+Rechnerspezifisch bleiben Terminal-Schriftart, SSH-Agent, Breite der
 Seitenleiste und RDP/VNC-Startwerte. Passwörter im System-Schlüsselbund werden **nicht**
 synchronisiert – dafür den eigenen Tresor verwenden.
 
@@ -89,8 +120,31 @@ cargo build --release     # nur bauen → target/release/verbindungsmanager
 cargo test                # Unit-Tests (u. a. Kompatibilität zur Python-Version)
 ```
 
-Installationspakete (.deb, .rpm, AppImage, .msi, .dmg) erzeugt die Tauri-CLI auf dem
-jeweiligen Betriebssystem: `cargo install tauri-cli && cargo tauri build`.
+Für RDP/VNC im Tab zusätzlich das Hilfsprogramm bauen: `cd remote && cargo build`
+(das Hauptprogramm findet es im Entwicklungsbetrieb unter `remote/target/`).
+
+Installationspakete: `packaging/build-linux.sh` (deb, rpm, AppImage, Arch, Flatpak) und
+`packaging/build-windows.sh` (NSIS-Installer, unter Linux per Docker gebaut). Beide bauen
+`vm-remote` mit und legen es ins Paket.
+
+### Signatur unter Windows
+
+`packaging/windows/make-cert.sh` legt einmalig ein selbstsigniertes Code-Signing-Zertifikat an
+(`~/.config/verbindungsmanager-signing`, nicht im Repo). Ist es vorhanden, signiert
+`build-windows.sh` Programm, `vm-remote.exe`, Deinstallationsprogramm und Setup (Authenticode,
+SHA-256, mit Zeitstempel) und legt `Verbindungsmanager-Codesigning.cer` nach `dist/`.
+
+Damit Windows den Herausgeber „Verbindungsmanager“ als vertrauenswürdig anzeigt, das
+Zertifikat auf den Rechnern einspielen – per Gruppenrichtlinie oder als Administrator:
+
+```powershell
+certutil -addstore -f Root Verbindungsmanager-Codesigning.cer
+certutil -addstore -f TrustedPublisher Verbindungsmanager-Codesigning.cer
+```
+
+Ohne eingespieltes Zertifikat bleibt die Signatur gültig, gilt aber als „unbekannter
+Herausgeber“. SmartScreen kann bei aus dem Internet geladenen Dateien trotzdem warnen, bis
+die Datei Reputation hat – das verhindert nur ein gekauftes (EV-)Zertifikat.
 
 ## Unterschiede je Betriebssystem
 
@@ -98,6 +152,7 @@ jeweiligen Betriebssystem: `cargo install tauri-cli && cargo tauri build`.
   Fingerabdruck nach und merkt sich das Zertifikat je Verbindung. Unter Windows/macOS
   entscheidet die System-Webansicht.
 * **RDP im eigenen Fenster:** Linux FreeRDP, Windows `mstsc`, macOS Microsoft Remote Desktop.
+* **Optik:** Windows im Fluent-Stil, Linux im GTK-Stil, macOS mit Ampelknöpfen.
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
 * **SSH-Konfiguration:** SSH ist in Rust eingebaut; Einträge aus `~/.ssh/config`
   (z. B. ProxyJump) werden nicht ausgewertet. `~/.ssh/known_hosts` wird genutzt.

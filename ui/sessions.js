@@ -119,7 +119,7 @@ class SshTab extends Tab {
       this.files = new FilesPanel(this, this.conn, {compact: true, shared: true});
       this.split.prepend(this.files.wrap);
       if (this.running) this.files.attachShared();
-      else if (this.offline) this.files.detach('Die Terminal-Sitzung ist beendet. Zum Neuverbinden im Terminal Enter drücken – die Dateien verbinden sich mit.');
+      else if (this.offline) this.files.detach('Die Sitzung ist beendet. „Neu verbinden“ im Terminal verbindet auch die Dateien wieder.');
     } else if (!on && this.files) {
       this.files.close(); this.files.wrap.remove(); this.files = null;
     }
@@ -164,20 +164,23 @@ class SshTab extends Tab {
     this.setLoading(false); this.setOffline(true);
     this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── Verbindung beendet ──\x1b[0m\r\n`);
     this.showEndPrompt(msg, error);
-    if (this.files) this.files.detach(error ? msg : 'Die Terminal-Sitzung ist beendet. Zum Neuverbinden im Terminal Enter drücken – die Dateien verbinden sich mit.');
+    if (this.files) this.files.detach(error ? msg : 'Die Sitzung ist beendet. „Neu verbinden“ im Terminal verbindet auch die Dateien wieder.');
     Broadcast.refresh();
   }
   // Rückfrage nach dem Ende der Verbindung: neu verbinden oder Tab schließen
   showEndPrompt(msg, error) {
     this.hideEndPrompt();
-    const again = h('button', {class: 'suggested', onclick: () => this.start()}, 'Neu verbinden');
-    const close = h('button', {onclick: () => Tabs.close(this)}, 'Tab schließen');
+    const again = h('button', {class: 'suggested', onclick: () => this.start()}, 'Neu verbinden', h('kbd', {}, 'Enter'));
+    const close = h('button', {onclick: () => Tabs.close(this)}, 'Tab schließen', h('kbd', {}, 'Esc'));
+    const reason = (msg || '').trim();
     this.endPrompt = h('div', {class: 'ssh-ended' + (error ? ' error' : '')},
       h('div', {class: 'card'},
         h('div', {class: 't'}, error ? 'Verbindung fehlgeschlagen' : 'Verbindung beendet'),
-        /^verbindung beendet\.?$/i.test((msg || '').trim()) ? null : h('div', {class: 's'}, msg),
-        h('div', {class: 'btns'}, close, again),
-        h('div', {class: 'k'}, 'Enter: neu verbinden · Esc: Tab schließen')));
+        reason && !/^verbindung beendet\.?$/i.test(reason) ? h('div', {class: 'r'}, reason) : null,
+        h('div', {class: 's'}, error
+          ? '„Neu verbinden“ versucht es noch einmal – z. B. nachdem der Server wieder erreichbar ist. „Tab schließen“ schließt diesen Tab.'
+          : '„Neu verbinden“ baut die Sitzung mit denselben Zugangsdaten wieder auf' + (this.files ? ', auch der Dateibereich verbindet sich mit' : '') + '. „Tab schließen“ schließt diesen Tab.'),
+        h('div', {class: 'btns'}, close, again)));
     this.termWrap.append(this.endPrompt);
     if (Tabs.active === this) setTimeout(() => this.term.focus(), 20);
   }
@@ -372,7 +375,7 @@ class SftpTab extends Tab {
   close() { this.files.close(); }
 }
 
-// ---------- RDP/VNC im Tab (guacd) ----------
+// ---------- RDP/VNC im Tab (eingebautes Modul vm-remote, Guacamole-Protokoll) ----------
 class GuacTab extends Tab {
   constructor(conn, password) {
     super(conn);
@@ -392,11 +395,17 @@ class GuacTab extends Tab {
     const G = Guacamole, tab = this;
     this.statusWrap.style.display = 'none'; this.box.style.display = '';
     clear(this.screen); this.gmsg.style.display = ''; this.gmsg.textContent = 'Verbinde …';
-    this.setLoading(true); this.setOffline(false);
+    this.setLoading(true); this.setOffline(false); this.failed = false;
     function BridgeTunnel() {
       G.Tunnel.call(this);
       const t = this, parser = new G.Parser();
-      parser.oninstruction = (op, args) => { if (t.oninstruction) t.oninstruction(op, args); };
+      parser.oninstruction = (op, args) => {
+        // eigene Anweisungen von vm-remote
+        if (op === 'x-cursor') return tab.setCursor(args);
+        if (op === 'x-closed') return tab.fail(args[0] || 'Die Verbindung wurde beendet.', false);
+        if (op === 'error') return tab.fail(args[0] || 'Unbekannter Fehler');
+        if (t.oninstruction) t.oninstruction(op, args);
+      };
       const setState = s => { if (t.state !== s) { t.state = s; if (t.onstatechange) t.onstatechange(s); } };
       this.connect = () => setState(G.Tunnel.State.OPEN);
       this.disconnect = () => { setState(G.Tunnel.State.CLOSED); invoke('guac_close', {tab: tab.id}); };
@@ -415,7 +424,7 @@ class GuacTab extends Tab {
     this.screen.append(el);
     display.onresize = () => this.scale();
     client.onstatechange = s => { if (s === 3) { this.gmsg.style.display = 'none'; this.setLoading(false); } };
-    client.onerror = st => this.fail('Fehler: ' + ((st && (st.message || st.code)) || 'unbekannt'));
+    client.onerror = st => this.fail((st && (st.message || st.code)) || 'Unbekannter Fehler');
     client.onclipboard = (stream, mimetype) => {
       if (!/^text\//.test(mimetype)) return;
       const r = new G.StringReader(stream); let d = '';
@@ -445,6 +454,10 @@ class GuacTab extends Tab {
       dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: freshChannel(ch)})).catch(e => this.fail(String(e)));
     this.box.focus();
   }
+  setCursor([mode, hx, hy, png]) {
+    const el = this.display && this.display.getElement(); if (!el) return;
+    el.style.cursor = mode === 'hidden' ? 'none' : mode === 'image' ? `url(data:image/png;base64,${png}) ${hx} ${hy}, default` : 'default';
+  }
   scale() {
     const d = this.display; if (!d) return;
     const dw = d.getWidth(), dh = d.getHeight();
@@ -466,12 +479,18 @@ class GuacTab extends Tab {
     } catch {}
   }
   fail(text, error = true) {
+    if (this.failed) return;
+    this.failed = true;
+    try { this.client && this.client.disconnect(); } catch {}
     this.setLoading(false); this.setOffline(true);
     if (App.immersiveTab === this) App.leaveImmersive();
     this.box.style.display = 'none'; this.statusWrap.style.display = 'flex';
-    clear(this.statusWrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name, text: text,
-      buttons: [{label: 'Neu verbinden', kind: 'suggested', action: () => this.start()},
-                {label: 'In eigenem Fenster öffnen', action: () => App.openExternal(this.conn, this.password)}]}));
+    clear(this.statusWrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name,
+      text: (text ? text + '\n\n' : '') + '„Tab schließen“ schließt diesen Tab, „In eigenem Fenster öffnen“ startet die Sitzung im externen ' +
+        (this.conn.type === 'vnc' ? 'VNC' : 'RDP') + '-Programm, „Neu verbinden“ öffnet sie erneut hier im Tab.',
+      buttons: [{label: 'Tab schließen', action: () => Tabs.close(this)},
+                {label: 'In eigenem Fenster öffnen', action: () => App.openExternal(this.conn, this.password)},
+                {label: 'Neu verbinden', kind: 'suggested', action: () => this.start()}]}));
   }
   activate() {
     setTimeout(() => { this.onResize(); this.box.focus(); }, 30);
@@ -495,7 +514,8 @@ class ExtTab extends Tab {
     const tv = this.conn.type === 'teamviewer';
     clear(this.wrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name, text, log: this.logEl,
       buttons: this.running ? (tv ? [] : [{label: 'Trennen', kind: 'destructive', action: () => { this.stopping = true; invoke('ext_stop', {tab: this.id}); }}])
-                            : [{label: tv ? 'Erneut öffnen' : 'Neu verbinden', kind: 'suggested', action: () => this.start()}]}));
+                            : [{label: 'Tab schließen', action: () => Tabs.close(this)},
+                               {label: tv ? 'Erneut öffnen' : 'Neu verbinden', kind: 'suggested', action: () => this.start()}]}));
   }
   async start() {
     this.logEl.textContent = '';

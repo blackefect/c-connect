@@ -135,10 +135,6 @@ function openPreferences(page = 'look', editTheme = null) {
 
   // ----- Verbindungen -----
   function pageConns() {
-    const guacd = h('input', {value: S.settings.guacd || '127.0.0.1:4822', onchange: () => {
-      if (!/^[^:\s]+:\d{1,5}$/.test(guacd.value.trim())) { guacd.classList.add('error'); toast('Bitte als Host:Port angeben, z. B. 127.0.0.1:4822'); return; }
-      guacd.classList.remove('error'); setSetting('guacd', guacd.value.trim()); toast('Gilt ab der nächsten RDP-/VNC-Verbindung');
-    }});
     return h('div', {},
       group('SSH', null,
         row('SFTP-Dateibereich neben dem Terminal', 'Standard für alle SSH-Verbindungen (einzelne Verbindungen können „immer“ oder „nie“ festlegen). Wirkt sofort, auch auf offene SSH-Tabs.',
@@ -146,10 +142,9 @@ function openPreferences(page = 'look', editTheme = null) {
         row('Standard-SSH-Agent', 'Für Verbindungen ohne eigenen Schlüssel',
           selectEl([['system', S.platform === 'windows' ? 'System (OpenSSH-Agent)' : 'System ($SSH_AUTH_SOCK)'], ['bitwarden', 'Bitwarden']], S.settings.sshAgent || 'system', v => setSetting('sshAgent', v)))),
       group('RDP und VNC', 'Beim Programmstart immer: im Tab, ohne Vollbild. Änderungen hier gelten bis zum Beenden.',
-        row('RDP im Tab anzeigen', 'Über Guacamole (guacd)', switchEl(S.settings.rdpEmbedded !== false, v => setSetting('rdpEmbedded', v))),
-        row('VNC im Tab anzeigen', 'Über Guacamole (guacd)', switchEl(S.settings.vncEmbedded !== false, v => setSetting('vncEmbedded', v))),
-        row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v))),
-        row('guacd-Adresse (Host:Port)', null, guacd)),
+        row('RDP im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.rdpEmbedded !== false, v => setSetting('rdpEmbedded', v))),
+        row('VNC im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.vncEmbedded !== false, v => setSetting('vncEmbedded', v))),
+        row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v)))),
       group('Mehrfacheingabe', null,
         row('In mehreren SSH-Tabs gleichzeitig schreiben', 'Startet immer ausgeschaltet · Strg+Umschalt+B', switchEl(Broadcast.enabled, v => Broadcast.setEnabled(v)))));
   }

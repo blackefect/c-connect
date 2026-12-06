@@ -1,7 +1,7 @@
 # Arch Linux / Manjaro / EndeavourOS – Paket aus dem fertig gebauten Release-Programm.
 # Bauen: packaging/build-linux.sh arch   (ruft vorher „cargo build --release“ auf)
 pkgname=verbindungsmanager
-pkgver=2.2.1
+pkgver=2.3.0
 pkgrel=1
 pkgdesc="SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 arch=('x86_64')
@@ -9,13 +9,13 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'pango' 'gdk-pixbuf2' 'libsoup3' 'openssl')
 optdepends=('freerdp: RDP im eigenen Fenster'
             'tigervnc: VNC im eigenen Fenster'
-            'gnome-keyring: Passwörter im Schlüsselbund speichern'
-            'docker: guacd für RDP/VNC im Tab')
+            'gnome-keyring: Passwörter im Schlüsselbund speichern')
 options=('!strip' '!debug')
 
 package() {
   local root="$startdir/../.."
   install -Dm755 "$root/target/release/verbindungsmanager" "$pkgdir/usr/bin/verbindungsmanager"
+  install -Dm755 "$root/remote/target/release/vm-remote" "$pkgdir/usr/bin/vm-remote"
   install -Dm644 "$root/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/verbindungsmanager.png"
   install -Dm644 "$root/icons/128x128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/verbindungsmanager.png"
   install -Dm644 "$root/icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/verbindungsmanager.svg"

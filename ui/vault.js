@@ -108,15 +108,37 @@ async function openVaultManager() {
   const timers = [];
 
   const m = openModal({title: 'Passworttresor', cls: 'wide vault-manager', body,
-    onClose: () => { vaultManager = null; timers.forEach(clearTimeout); document.removeEventListener('vaultchange', onVault); }});
+    onClose: () => { vaultManager = null; timers.forEach(t => { clearTimeout(t); clearInterval(t); }); document.removeEventListener('vaultchange', onVault); }});
   vaultManager = m;
   const onVault = () => { if (S.vault.backend === 'vault' && !S.vault.unlocked) m.close(); };
   document.addEventListener('vaultchange', onVault);
 
+  // Automatische Sperre: direkt hier einstellbar, mit Restzeit
+  function autoLockRow() {
+    const cur = S.settings.vaultAutoLock ?? 15;
+    const opts = [[0, 'nie'], [5, '5 Minuten'], [10, '10 Minuten'], [15, '15 Minuten'], [30, '30 Minuten'], [60, '1 Stunde'], [120, '2 Stunden'], [240, '4 Stunden']];
+    if (!opts.some(([v]) => v === cur)) opts.push([cur, `${cur} Minuten`]);
+    const sel = h('select', {onchange: async () => {
+      setSetting('vaultAutoLock', +sel.value);
+      setTimeout(async () => { S.vault = await invoke('vault_status'); updateVaultButton(); renderStatus(); }, 200);
+    }}, ...opts.sort((a, b) => a[0] - b[0]).map(([v, l]) => h('option', {value: v, selected: v === cur}, l)));
+    const left = S.vault.lockIn;
+    const rest = !S.vault.unlocked ? 'Tresor ist gesperrt' : !cur ? 'Automatische Sperre ist aus'
+      : left == null ? '' : left < 60 ? 'sperrt in weniger als einer Minute' : `sperrt in ca. ${Math.ceil(left / 60)} Min., wenn er nicht benutzt wird`;
+    return h('div', {class: 'vm-autolock'}, ico('lock'),
+      h('div', {class: 'label'}, h('div', {class: 't'}, 'Automatisch sperren nach'),
+        h('div', {class: 's'}, `Zeit ohne Zugriff auf den Tresor${rest ? ' · ' + rest : ''}`)), sel);
+  }
+  const ticker = setInterval(async () => {
+    if (S.vault.backend !== 'vault' || !S.vault.unlocked) return;
+    S.vault = await invoke('vault_status'); if (!document.activeElement || document.activeElement.tagName !== 'SELECT') renderStatus();
+  }, 15000);
+  timers.push(ticker);
+
   function renderStatus() {
     const v = S.vault;
     const btn = (label, fn, kind = '') => h('button', {class: kind, onclick: fn}, label);
-    clear(status).append(
+    clear(status).append(...[
       h('div', {class: 'vm-state'},
         ico(isVault ? (v.unlocked ? 'unlock' : 'lock') : 'key'),
         h('div', {},
@@ -128,7 +150,8 @@ async function openVaultManager() {
         isVault ? btn('Sperren', async () => { S.vault = await invoke('vault_lock'); updateVaultButton(); toast('Tresor gesperrt', 2000); }) : null,
         isVault ? btn('Masterpasswort …', () => { m.close(); openPreferences('creds'); }) : null,
         !isVault ? btn('Eigenen Tresor einrichten …', () => { m.close(); openPreferences('creds'); }, 'suggested') : null,
-        btn('Einstellungen …', () => { m.close(); openPreferences('creds'); })));
+        btn('Einstellungen …', () => { m.close(); openPreferences('creds'); })),
+      isVault ? autoLockRow() : null].filter(Boolean));
   }
 
   async function load() {
@@ -402,6 +425,6 @@ function syncPage(rerender) {
     ...rows), warn,
     group('Was wird synchronisiert?', null,
       row('Synchronisiert', 'Verbindungen und Ordner, eigener Tresor (bleibt mit dem Masterpasswort verschlüsselt), Themes, eigene Symbole, Theme-Auswahl, SFTP-Standard, Terminal-Schriftgröße und Verlauf'),
-      row('Nur auf diesem Rechner', 'Terminal-Schriftart, guacd-Adresse, SSH-Agent, Breite der Seitenleiste, RDP/VNC-Startwerte, Zugangsdaten im System-Schlüsselbund'))].filter(Boolean));
+      row('Nur auf diesem Rechner', 'Terminal-Schriftart, SSH-Agent, Breite der Seitenleiste, RDP/VNC-Startwerte, Zugangsdaten im System-Schlüsselbund'))].filter(Boolean));
   return wrap;
 }

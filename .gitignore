@@ -5,3 +5,5 @@ packaging/flatpak/.flatpak-builder/
 packaging/flatpak/build/
 packaging/flatpak/repo/
 packaging/arch/*.pkg.tar.zst
+remote/target/
+binaries/

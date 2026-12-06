@@ -369,6 +369,7 @@ document.addEventListener('keydown', e => {
 // ---------- Start ----------
 async function init() {
   const st = await invoke('load_state');
+  document.documentElement.classList.add('look-' + (st.look || st.platform));
   Object.assign(S, {data: st.data, settings: st.settings || {}, customThemes: st.customThemes || {}, platform: st.platform,
     rounded: !!st.rounded, configDir: st.configDir, vault: st.vault, bitwarden: st.bitwarden, teamviewer: st.teamviewer, version: st.version, iconNames: st.icons || [], sync: st.sync || {}});
   // Einstellung der bisherigen Version übernehmen („Monospace 11“)
