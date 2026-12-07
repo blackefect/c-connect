@@ -25,7 +25,7 @@ Funktionsumfang und Bedienung: README.md.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.5.3`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.5.4`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
@@ -61,7 +61,11 @@ Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Ver
   Alles, was darüber erscheinen soll (ausgeklappte Seitenleiste, Menüs), muss die Webansicht
   verkleinern oder ausblenden (`WebTab.rect()`, `overlayHooks`).
 - RDP fordert die Desktopgröße in echten Pixeln an (Tab × devicePixelRatio, Windows-Skalierung
-  = dpi/96) und passt das Bild per `display.scale()` ein; Breite muss gerade sein.
+  = dpi/96) und passt das Bild per `display.scale()` ein; Breite muss gerade sein. Den Mauszeiger
+  liefert der Server ebenfalls in Desktop-Pixeln: `GuacTab.applyCursor()` skaliert ihn mit dem
+  Bildmaßstab und gibt ihn per `image-set(… 2x)` aus (Hotspot in CSS-Punkten).
+- Startbildschirm (`#splash` in index.html, Logo inline als SVG): mindestens ~1,2 s ab Seitenstart,
+  blendet nach `init()` aus (`hideSplash()`).
 
 Ablauf auf dem Mac:
 1. Voraussetzungen: `xcode-select --install`, Rust über rustup,
@@ -75,15 +79,21 @@ Ablauf auf dem Mac:
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
 5. Hochladen: `packaging/upload-release.sh <Version> dist/Verbindungsmanager_<Version>_universal.dmg`
-   (aktuell 2.5.3). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
+   (aktuell 2.5.4). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
    anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`, Feld `description`) und eine
    Installationszeile für macOS ergänzen.
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 
-Signatur: ohne Apple-Entwicklerkonto nur ad-hoc, nicht notarisiert. Nutzer müssen die App beim
-ersten Start per Rechtsklick › Öffnen starten oder
-`xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app` ausführen. Ad-hoc-Signaturen
-ändern sich bei jedem Build; macOS fragt daher nach Updates ggf. erneut nach dem Schlüsselbund-Zugriff.
+Signatur: selbstsigniert, nicht notarisiert (kein Apple-Entwicklerkonto). Auf dem Mac liegt seit
+2026-12-07 ein eigenes Zertifikat „Verbindungsmanager“ (SHA-1 3E7196F6B65E26F240136A67FD0DC82A97AF056B,
+gültig bis 2036) in `~/.config/verbindungsmanager-signing` samt Schlüsselbund
+`macos-signing.keychain-db` (angelegt mit `packaging/macos/make-cert.sh`); es ist ein anderes als
+das Windows-Zertifikat auf dem Linux-Rechner – nicht durch Kopieren überschreiben, sonst ändert
+sich die Signatur und Nutzer werden einmal erneut nach dem Schlüsselbund-Zugriff gefragt.
+`build-macos.sh` nimmt den Schlüsselbund nur während des Builds in die Suchliste auf (Tauri ruft
+`codesign` ohne `--keychain` auf). Mit echter Identität schaltet Tauri die Hardened Runtime ein;
+die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick › Öffnen starten oder
+`xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app` ausführen.
 
 ## Design-Vorgaben des Nutzers
 - Look wie Royal TSX unter macOS: keine Fenster-Titelleiste, die Kopfleiste zieht das Fenster.
