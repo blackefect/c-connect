@@ -51,11 +51,56 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptprogramm findet
 `vm-remote` im Debug-Build unter `remote/target/`).
 
+## Linux und Windows – Stand und Arbeit von einem anderen Gerät
+Gebaut wird beides auf einem Linux-Rechner; Windows per Cross-Compile, einen Windows-Rechner
+braucht es nicht. Stand 2026-12-07 (Manjaro, Rust 1.100.1, tauri-cli 2.13.0, Docker 29,
+Flatpak 1.18): 2.6.0 für Linux und Windows gebaut und am Release; Linux-Build (alle fünf
+Formate, mit Flatpak) ~20 Min., Windows-Build ~5 Min.
+
+Voraussetzungen auf einem neuen Linux-Gerät:
+- Rust über rustup, `cargo install tauri-cli --version "^2" --locked`, Tauri-Systempakete
+  (`webkit2gtk-4.1`, `gtk3` …). `.deb`/`.rpm`/AppImage baut Tauri selbst (kein `rpmbuild` nötig);
+  das Arch-Paket braucht `makepkg` (nur auf Arch/Manjaro – woanders `build-linux.sh deb rpm appimage flatpak`).
+- Flatpak: Flathub-Remote (`--user`), `org.flatpak.Builder` (wird statt `flatpak-builder`
+  genutzt, wenn das fehlt), GNOME-SDK 49 und `org.freedesktop.Sdk.Extension.rust-stable`;
+  `--install-deps-from=flathub` holt fehlende selbst. Build-Ordner liegt unter `packaging/flatpak/.flatpak-builder` (nicht im Repo).
+- Windows: Docker (Nutzer in der Gruppe `docker`). Das Skript baut das Image `vm-win-builder`
+  selbst und installiert `cargo-xwin` nach `~/.cache/vm-xwin`; Rust kommt aus dem Home des Hosts.
+  **Falle:** `packaging/windows/in-docker.sh` reicht nur `$HOME` und `/data` in den Container
+  durch – das Repo muss unter einem der beiden liegen. Unter 12 GB RAM nimmt das Skript
+  weniger Jobs und thin-LTO.
+- **Nicht im Repo, von Hand mitnehmen** (sicher kopieren, z. B. per scp – nie committen):
+  `~/.config/verbindungsmanager-signing/` (`codesign.key`, `codesign.crt`,
+  `Verbindungsmanager-Codesigning.cer`) für die Windows-Signatur – ohne bleibt der Installer
+  unsigniert, ein neues Zertifikat (`make-cert.sh`) hieße anderer Herausgeber für die Nutzer;
+  `~/.config/gitlab-token` (Recht `api`) für das Hochladen; SSH-Schlüssel für
+  `git@172.20.40.20`. Das GitLab ist nur im lokalen Netz (172.20.40.20) erreichbar.
+
+Release-Ablauf (so für 2.6.0 gemacht):
+1. Version an allen fünf Stellen erhöhen (siehe „Git und Releases“), im metainfo eine
+   `<release>`-Zeile ergänzen. `cargo build && cargo test`, `cd remote && cargo build`.
+2. Commit auf `sync-und-tresor`, Tag `v<Version>`, beides pushen.
+3. `packaging/build-linux.sh`, danach `packaging/build-windows.sh` (nicht parallel – beide
+   nutzen `target/`). Prüfen: Die Windows-Ausgabe meldet für Setup, `c-connect.exe` und
+   `vm-remote` je „Signature verification: ok“.
+4. Release-Notizen schreiben (Stil wie bei v2.5.4/v2.6.0: „Neu in …“, „Installation“ mit einer
+   Zeile je System, macOS-Zeile gleich mit) und
+   `packaging/upload-release.sh --notes notizen.md <Version>` – legt das Release an und lädt alle
+   Pakete dieser Version aus `dist/` samt `C-Connect-Codesigning.cer`.
+5. Mac: siehe unten, dann prüfen, dass am Release acht Links hängen.
+
+Prüfen der Oberfläche ohne Bildschirm: Auf dem Linux-Rechner gibt es kein node/deno; JS lässt
+sich mit `python3-gi` + WebKit2 4.1 (`Gtk.OffscreenWindow`) prüfen – `ui/index.html` mit
+`<base href="file://…/ui/">` laden und vorher ein Ersatz-`window.__TAURI__` einsetzen
+(`core.invoke` liefert für `load_state` Testdaten; Kanal-Klasse nicht `Channel` nennen,
+kollidiert mit util.js). Fehler über `window.onerror` sammeln, Bilder per `get_snapshot`.
+
 ## macOS – Stand und offene Punkte
 macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund über `keyring` mit
 `apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP.
 
-Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket:
+Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket,
+ab 2.6.0 als `C-Connect_<Ver>_universal.dmg` (~16 MB) vom Mac aus direkt hochgeladen:
 - Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
   baut; **keine macOS-spezifischen Code-Änderungen nötig**.
 - `CI=true packaging/build-macos.sh universal` erzeugt `dist/C-Connect_<Ver>_universal.dmg`
@@ -74,6 +119,15 @@ Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Ver
   Bildmaßstab und gibt ihn per `image-set(… 2x)` aus (Hotspot in CSS-Punkten).
 - Startbildschirm (`#splash` in index.html, Logo inline als SVG): mindestens ~1,2 s ab Seitenstart,
   blendet nach `init()` aus (`hideSplash()`).
+- Hochladen vom Mac (2.6.0): `--upload` braucht das Token in `~/.config/gitlab-token` (prüft das
+  Skript vor dem Build); das Release sollte vorher vom Linux-Rechner angelegt sein, dann genügt
+  `--upload` ohne `--notes`, und die Release-Beschreibung enthält die macOS-Zeile schon.
+- **Falle:** Vor dem Bauen unbedingt `git fetch --tags origin && git checkout v<Version>`. Beim
+  ersten Versuch für 2.6.0 lief auf dem Mac noch der alte Stand: Das alte `build-macos.sh` kannte
+  `--upload` nicht, überging die Option stillschweigend, baute die alte Version und lud nichts
+  hoch – ohne Fehlermeldung. Nach dem Hochladen prüfen: Am Release muss der Link „macOS (Apple
+  Silicon + Intel, .dmg)“ hängen (`GET /projects/1/releases/v<Version>/assets/links`), der
+  Download-Link `…/releases/v<Version>/downloads/C-Connect_<Ver>_universal.dmg` muss 200 liefern.
 
 Ablauf auf dem Mac:
 1. Voraussetzungen: `xcode-select --install`, Rust über rustup,
@@ -86,10 +140,12 @@ Ablauf auf dem Mac:
    und wieder lesen, Tresor, Sync-Datei. Log von vm-remote: `~/.cache/verbindungsmanager/vm-remote.log`
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
-5. Hochladen: `CI=true packaging/build-macos.sh universal --upload` baut und hängt die .dmg an
-   das Release (oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_universal.dmg`). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
-   anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`, Feld `description`) und eine
-   Installationszeile für macOS ergänzen.
+5. Hochladen: `git fetch --tags origin && git checkout v<Version>`, dann
+   `CI=true packaging/build-macos.sh universal --upload` (baut und hängt die .dmg an das Release;
+   oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_universal.dmg`).
+   Danach `git checkout sync-und-tresor`. Steht in der Release-Beschreibung noch
+   „macOS-Pakete … nicht enthalten“, anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`,
+   Feld `description`) und eine Installationszeile für macOS ergänzen.
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 
 Signatur: selbstsigniert, nicht notarisiert (kein Apple-Entwicklerkonto). Auf dem Mac liegt seit
