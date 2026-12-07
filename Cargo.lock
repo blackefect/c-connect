@@ -5534,7 +5534,7 @@ dependencies = [
 
 [[package]]
 name = "verbindungsmanager"
-version = "2.5.2"
+version = "2.5.3"
 dependencies = [
  "aes-gcm",
  "anyhow",
