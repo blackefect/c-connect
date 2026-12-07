@@ -3,7 +3,8 @@
 # Läuft unter Linux und macOS (nur Bash-3.2-Mittel, curl, python3).
 #
 # Aufruf:
-#   packaging/upload-release.sh <Version> [Dateien …]
+#   packaging/upload-release.sh [Version] [Dateien …]
+#     ohne Version: die aus Cargo.toml
 #     ohne Dateien: alle Pakete aus dist/ mit dieser Version (plus Zertifikat, falls eine .exe dabei ist)
 #   packaging/upload-release.sh --notes notizen.md <Version> [Dateien …]
 #     legt das Release an, falls es noch nicht existiert (Text aus notizen.md)
@@ -20,7 +21,9 @@ API="$GITLAB/api/v4/projects/$PROJECT"
 
 NOTES=""
 if [[ "${1:-}" == --notes ]]; then NOTES="$2"; shift 2; fi
-VER="${1:?Aufruf: upload-release.sh [--notes datei] <Version> [Dateien …]}"; shift
+# Version angegeben (z. B. 2.5.3 oder v2.5.3)? Sonst die aus Cargo.toml
+if [[ "${1:-}" =~ ^v?[0-9]+(\.[0-9]+)+$ ]]; then VER="$1"; shift
+else VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); echo "Version aus Cargo.toml: $VER"; fi
 VER="${VER#v}"; TAG="v$VER"
 
 TOKEN="${GITLAB_TOKEN:-}"
