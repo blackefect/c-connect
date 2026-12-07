@@ -1,6 +1,6 @@
 [package]
 name = "vm-remote"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 description = "RDP/VNC-Hilfsprogramm des Verbindungsmanagers: spricht über stdin/stdout das Guacamole-Protokoll"
 license = "MIT"
