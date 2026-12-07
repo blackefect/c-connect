@@ -27,7 +27,7 @@ async function credentialDialog(cred) {
     keyRow.querySelector('.s').textContent = keyInfo.has
       ? `${keyInfo.type || 'Schlüssel'}${keyInfo.encrypted ? ' (Passphrase = Passwort dieses Zugangs)' : ''} · ${keyInfo.fingerprint || ''}` : 'Kein Schlüssel gespeichert – nur Passwort';
     clear(keyBtns).append(...[
-      h('button', {onclick: async () => { try { const i = await withUnlock(() => invoke('key_generate', {id: sid, label: label(), comment: `${user.value || 'user'}@verbindungsmanager`})); await refreshKey(); toast('Schlüssel erzeugt'); if (i.public) { await clip.writeText(i.public); toast('Öffentlicher Schlüssel kopiert', 3000); } } catch (e) { alertBox('Fehler', String(e)); } }}, 'Neu erzeugen (Ed25519)'),
+      h('button', {onclick: async () => { try { const i = await withUnlock(() => invoke('key_generate', {id: sid, label: label(), comment: `${user.value || 'user'}@c-connect`})); await refreshKey(); toast('Schlüssel erzeugt'); if (i.public) { await clip.writeText(i.public); toast('Öffentlicher Schlüssel kopiert', 3000); } } catch (e) { alertBox('Fehler', String(e)); } }}, 'Neu erzeugen (Ed25519)'),
       h('button', {onclick: async () => { const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'}); if (!f) return; try { await withUnlock(() => invoke('key_import', {id: sid, label: label(), path: f})); await refreshKey(); toast('Schlüssel übernommen'); } catch (e) { alertBox('Schlüssel nicht übernommen', String(e)); } }}, 'Aus Datei importieren …'),
       keyInfo.has && keyInfo.public ? h('button', {onclick: async () => { await clip.writeText(keyInfo.public); toast('Öffentlicher Schlüssel kopiert'); }}, 'Öffentlichen Schlüssel kopieren') : null,
       keyInfo.has ? h('button', {class: 'destructive', onclick: async () => { await withUnlock(() => invoke('key_clear', {id: sid})); refreshKey(); }}, 'Entfernen') : null].filter(Boolean));
@@ -392,7 +392,7 @@ function syncPage(rerender) {
     apply('open', f);
   }
   async function createNew() {
-    const f = await dlg.save({defaultPath: 'verbindungsmanager.vmsync', filters});
+    const f = await dlg.save({defaultPath: 'c-connect.vmsync', filters});
     if (f) apply('create', f.toLowerCase().endsWith('.vmsync') ? f : f + '.vmsync');
   }
   async function syncNow() {

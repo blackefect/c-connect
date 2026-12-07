@@ -35,7 +35,7 @@ if has flatpak; then
   command -v flatpak-builder >/dev/null || BUILDER="flatpak run org.flatpak.Builder"
   cd packaging/flatpak
   $BUILDER --user --install-deps-from=flathub --force-clean --repo=repo build de.local.verbindungsmanager.yml
-  flatpak build-bundle repo "$DIST/Verbindungsmanager_${VER}_x86_64.flatpak" de.local.verbindungsmanager
+  flatpak build-bundle repo "$DIST/C-Connect_${VER}_x86_64.flatpak" de.local.verbindungsmanager
   rm -rf build
 fi
 ls -lh "$DIST"

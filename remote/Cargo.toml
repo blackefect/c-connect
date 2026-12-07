@@ -1,8 +1,8 @@
 [package]
 name = "vm-remote"
-version = "2.5.4"
+version = "2.6.0"
 edition = "2021"
-description = "RDP/VNC-Hilfsprogramm des Verbindungsmanagers: spricht über stdin/stdout das Guacamole-Protokoll"
+description = "RDP/VNC-Hilfsprogramm von C-Connect: spricht über stdin/stdout das Guacamole-Protokoll"
 license = "MIT"
 
 # eigener Workspace: IronRDP bringt Vorabversionen von Krypto-Crates mit,

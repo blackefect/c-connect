@@ -14,7 +14,7 @@
 # merkt sich „Immer erlauben“ dadurch über Updates hinweg. Gatekeeper warnt beim ersten Start
 # trotzdem (nur Apple-Zertifikate mit Notarisierung vermeiden das).
 #
-# Aufruf: packaging/macos/make-cert.sh [Name]     (Name nur beim Neuerzeugen, Standard: Verbindungsmanager)
+# Aufruf: packaging/macos/make-cert.sh [Name]     (Name nur beim Neuerzeugen, Standard: C-Connect)
 # Hinweis: bewusst nur Bash-3.2-Mittel (Standard-Bash von macOS).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +27,7 @@ if [[ -e "$KC" ]]; then echo "Schlüsselbund existiert bereits: $KC" >&2; exit 1
 if [[ -r "$DIR/codesign.key" && -r "$DIR/codesign.crt" ]]; then
   echo "Vorhandenes Zertifikat wird übernommen: $DIR/codesign.crt"
 else
-  packaging/windows/make-cert.sh "${1:-Verbindungsmanager}"
+  packaging/windows/make-cert.sh "${1:-C-Connect}"
 fi
 CN=$(openssl x509 -in "$DIR/codesign.crt" -noout -subject | sed -n 's/.*CN *= *\([^,/]*\).*/\1/p')
 

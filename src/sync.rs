@@ -23,6 +23,7 @@ pub const FORMAT: &str = "verbindungsmanager-sync";
 /// Einstellungen, die je Rechner verschieden sein dürfen und deshalb nicht synchronisiert werden.
 pub const LOCAL_KEYS: &[&str] = &[
     "syncFile", "guacd", "sshAgent", "terminalFont", "terminalFontFamily", "sidebarWidth",
+    "sidebarShowDelay", "sidebarHideDelay", "sidebarAnimation",
     "rdpEmbedded", "vncEmbedded", "rdpFullscreen",
 ];
 
@@ -237,7 +238,7 @@ fn read_file(path: &Path) -> Result<Value, String> {
     let v: Value = serde_json::from_str(&text)
         .map_err(|_| "Die Sync-Datei ist unvollständig oder kein gültiges JSON (wird evtl. gerade übertragen).".to_string())?;
     if v.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
-        return Err("Das ist keine Sync-Datei des Verbindungsmanagers.".into());
+        return Err("Das ist keine Sync-Datei von C-Connect.".into());
     }
     if v.get("data").and_then(|d| d.get("type")).and_then(|t| t.as_str()) != Some("folder") {
         return Err("Die Sync-Datei enthält keine gültigen Verbindungen.".into());

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Baut die macOS-Version auf einem Mac nach dist/:
-#   Verbindungsmanager_<Version>_universal.dmg  – eine App für Apple Silicon und Intel
-# Aufruf: packaging/build-macos.sh [universal|aarch64|x86_64]   (Standard: universal)
+#   C-Connect_<Version>_universal.dmg  – eine App für Apple Silicon und Intel
+# Aufruf: packaging/build-macos.sh [universal|aarch64|x86_64] [--upload]   (Standard: universal)
+#   --upload: die fertige .dmg danach per packaging/upload-release.sh an das GitLab-Release
+#             v<Version> hängen (Token: GITLAB_TOKEN oder ~/.config/gitlab-token; das Release
+#             muss existieren, sonst zusätzlich --notes <datei> angeben, dann wird es angelegt)
 #
 # Voraussetzungen: Xcode Command Line Tools (xcode-select --install), Rust (https://rustup.rs),
 # Tauri-CLI (cargo install tauri-cli --version "^2" --locked).
@@ -13,7 +16,7 @@
 #      gleichbleibender Herausgeber, der Schlüsselbund merkt sich Freigaben über Updates hinweg.
 #   3. Sonst ad-hoc („-“).
 # Ohne Apple-Notarisierung warnt Gatekeeper beim ersten Start; dann Rechtsklick › Öffnen oder:
-#   xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app
+#   xattr -dr com.apple.quarantine /Applications/C-Connect.app
 # Läuft das Skript ohne Bildschirmsitzung (SSH), CI=true setzen: dann überspringt Tauri die
 # Finder-Gestaltung der .dmg, die dort sonst hängen bleibt.
 # Hinweis: bewusst nur Bash-3.2-Mittel (Standard-Bash von macOS).
@@ -28,7 +31,22 @@ command -v cargo >/dev/null || { echo "Rust fehlt: https://rustup.rs" >&2; exit 
 cargo tauri --version >/dev/null 2>&1 || { echo "Tauri-CLI fehlt: cargo install tauri-cli --version \"^2\" --locked" >&2; exit 1; }
 
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-ARCH="${1:-universal}"
+ARCH=universal; UPLOAD=0; NOTES=""
+while (($#)); do
+  case "$1" in
+    --upload) UPLOAD=1 ;;
+    --notes) UPLOAD=1; NOTES="${2:?--notes braucht eine Datei}"; shift ;;
+    -*) echo "Unbekannte Option: $1 (--upload, --notes <datei>)" >&2; exit 1 ;;
+    *) ARCH="$1" ;;
+  esac
+  shift
+done
+if ((UPLOAD)); then
+  # vor dem langen Build prüfen, ob das Hochladen klappen kann
+  [[ -n "${GITLAB_TOKEN:-}" || -s "$HOME/.config/gitlab-token" ]] || {
+    echo "Kein GitLab-Token: GITLAB_TOKEN setzen oder in ~/.config/gitlab-token ablegen (chmod 600)." >&2; exit 1; }
+  [[ -z "$NOTES" || -f "$NOTES" ]] || { echo "Notizdatei fehlt: $NOTES" >&2; exit 1; }
+fi
 case "$ARCH" in
   universal) ARCHS="aarch64 x86_64"; TARGET=universal-apple-darwin ;;
   aarch64|x86_64) ARCHS="$ARCH"; TARGET=$ARCH-apple-darwin ;;
@@ -67,9 +85,9 @@ CONFIG=$(printf '{"bundle":{"externalBin":["binaries/vm-remote"],"macOS":{"signi
 rm -rf "target/$TARGET/release/bundle/dmg" "target/$TARGET/release/bundle/macos"
 cargo tauri build --target "$TARGET" --bundles app,dmg --config "$CONFIG"
 
-APP="target/$TARGET/release/bundle/macos/Verbindungsmanager.app"
+APP="target/$TARGET/release/bundle/macos/C-Connect.app"
 DMG=$(ls "target/$TARGET/release/bundle/dmg/"*.dmg | head -1)
-OUT="$DIST/Verbindungsmanager_${VER}_${ARCH}.dmg"
+OUT="$DIST/C-Connect_${VER}_${ARCH}.dmg"
 cp -v "$DMG" "$OUT"
 
 # Kurzprüfung: Architekturen, Signatur, Modul im Bundle
@@ -79,3 +97,9 @@ AUTH=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)
 codesign --verify --deep --strict "$APP" && echo "Signatur: in Ordnung (${AUTH:-ad-hoc})"
 [[ -x "$APP/Contents/MacOS/vm-remote" ]] || { echo "FEHLER: vm-remote fehlt im Bundle" >&2; exit 1; }
 ls -lh "$OUT"
+
+if ((UPLOAD)); then
+  echo "--- Hochladen"
+  if [[ -n "$NOTES" ]]; then packaging/upload-release.sh --notes "$NOTES" "$VER" "$OUT"
+  else packaging/upload-release.sh "$VER" "$OUT"; fi
+fi

@@ -85,8 +85,10 @@ class SshTab extends Tab {
     super(conn);
     this.kind = 'ssh'; this.running = false;
     this.termWrap = h('div', {class: 'term-wrap'});
-    this.term = new Terminal({fontFamily: S.settings.terminalFontFamily || 'monospace', fontSize: S.settings.terminalFontSize || 14,
-      scrollback: S.settings.scrollback || 10000, theme: xtermTheme(), cursorBlink: true, allowTransparency: false,
+    const tp = termPrefs(conn);
+    this.termWrap.style.setProperty('--term-bg', tp.theme.bg);
+    this.term = new Terminal({fontFamily: tp.fontFamily, fontSize: tp.fontSize, lineHeight: tp.lineHeight, scrollback: tp.scrollback,
+      theme: xtermTheme(tp.theme), cursorStyle: tp.cursorStyle, cursorBlink: tp.cursorBlink, allowTransparency: false,
       // Links per OSC 8 (z. B. von ls --hyperlink): mit Strg+Klick im Standardbrowser öffnen
       linkHandler: {activate: (e, uri) => this.openLink(e, uri), hover: (e, uri) => this.hoverLink(uri), leave: () => this.hoverLink(null)}});
     this.fit = new FitAddon.FitAddon(); this.term.loadAddon(this.fit);
@@ -124,7 +126,7 @@ class SshTab extends Tab {
       return true;
     });
     new ResizeObserver(() => this.refit()).observe(this.termWrap);
-    this.onTheme = () => { this.term.options.theme = xtermTheme(); };
+    this.onTheme = () => this.applyPrefs();
     document.addEventListener('themechange', this.onTheme);
     Broadcast.register(this);
     this.start();
@@ -173,10 +175,13 @@ class SshTab extends Tab {
     setTimeout(() => this.refit(), 30);
   }
   refit() { if (this.pane.classList.contains('active') && this.termWrap.offsetWidth) try { this.fit.fit(); } catch {} }
+  // allgemeine Terminal-Einstellungen bzw. die eigenen Werte der Verbindung übernehmen
   applyPrefs() {
-    this.term.options.fontFamily = S.settings.terminalFontFamily || 'monospace';
-    this.term.options.fontSize = S.settings.terminalFontSize || 14;
-    this.term.options.scrollback = S.settings.scrollback || 10000;
+    const tp = termPrefs(this.conn), o = this.term.options;
+    o.theme = xtermTheme(tp.theme);
+    this.termWrap.style.setProperty('--term-bg', tp.theme.bg);
+    o.fontFamily = tp.fontFamily; o.fontSize = tp.fontSize; o.lineHeight = tp.lineHeight;
+    o.cursorStyle = tp.cursorStyle; o.cursorBlink = tp.cursorBlink; o.scrollback = tp.scrollback;
     this.refit();
   }
   async start() {

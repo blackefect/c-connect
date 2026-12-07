@@ -30,15 +30,16 @@ sign binaries/vm-remote-$T.exe
 
 # Programm bauen und signieren, dann bündeln (ohne nachträgliches Patchen, sonst bricht die Signatur)
 cargo tauri build --runner cargo-xwin-docker --target $T --no-bundle --config "$EXTBIN"
-sign target/$T/release/verbindungsmanager.exe
+sign target/$T/release/c-connect.exe
 rm -f target/$T/release/bundle/nsis/*.exe
 cargo tauri bundle --target $T --bundles nsis --no-binary-patching --config "$EXTBIN"
 for f in target/$T/release/bundle/nsis/*.exe; do sign "$f"; done
 
 mkdir -p dist && cp -v target/$T/release/bundle/nsis/*.exe dist/
 if (( SIGN )); then
-  cp -v "$SIGN_DIR/Verbindungsmanager-Codesigning.cer" dist/
-  for f in target/$T/release/bundle/nsis/*.exe target/$T/release/verbindungsmanager.exe binaries/vm-remote-$T.exe; do
+  # Datei im Signaturordner behält ihren bisherigen Namen (Zertifikat unverändert)
+  cp -v "$SIGN_DIR/Verbindungsmanager-Codesigning.cer" dist/C-Connect-Codesigning.cer
+  for f in target/$T/release/bundle/nsis/*.exe target/$T/release/c-connect.exe binaries/vm-remote-$T.exe; do
     printf '%s: ' "$(basename "$f")"
     packaging/windows/in-docker.sh osslsigncode verify -CAfile "$SIGN_DIR/codesign.crt" -in "$f" 2>&1 | grep -E "^Signature verification" || echo "NICHT signiert"
   done

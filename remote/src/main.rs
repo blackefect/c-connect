@@ -1,4 +1,4 @@
-//! vm-remote – RDP und VNC für den Verbindungsmanager, ohne guacd.
+//! vm-remote – RDP und VNC für C-Connect, ohne guacd.
 //!
 //! Das Hauptprogramm startet dieses Programm je Tab. Erste Zeile auf stdin: Verbindungsdaten
 //! als JSON (das Passwort steht damit nie in der Befehlszeile). Danach spricht es über

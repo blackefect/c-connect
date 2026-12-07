@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 GITLAB="${GITLAB_URL:-http://172.20.40.20}"
-PROJECT="${GITLAB_PROJECT:-1}"     # root/verbindungsmanager
+PROJECT="${GITLAB_PROJECT:-1}"     # root/verbindungsmanager (Repo-Name bleibt)
 API="$GITLAB/api/v4/projects/$PROJECT"
 
 NOTES=""
@@ -27,7 +27,10 @@ else VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); echo "Version aus Ca
 VER="${VER#v}"; TAG="v$VER"
 
 TOKEN="${GITLAB_TOKEN:-}"
-[[ -n "$TOKEN" ]] || TOKEN=$(tr -d '[:space:]' < "$HOME/.config/gitlab-token")
+if [[ -z "$TOKEN" ]]; then
+  [[ -r "$HOME/.config/gitlab-token" ]] || { echo "Kein Token: GITLAB_TOKEN setzen oder ~/.config/gitlab-token anlegen." >&2; exit 1; }
+  TOKEN=$(tr -d '[:space:]' < "$HOME/.config/gitlab-token")
+fi
 HDR=$(mktemp); trap 'rm -f "$HDR"' EXIT
 printf 'PRIVATE-TOKEN: %s\n' "$TOKEN" > "$HDR"; chmod 600 "$HDR"
 
@@ -35,8 +38,8 @@ if (($#)); then FILES=("$@"); else
   FILES=()
   for f in dist/*"$VER"*; do [[ -f "$f" ]] && FILES+=("$f"); done
   for f in "${FILES[@]:-}"; do
-    if [[ "$f" == *.exe && -f dist/Verbindungsmanager-Codesigning.cer ]]; then
-      FILES+=(dist/Verbindungsmanager-Codesigning.cer); break
+    if [[ "$f" == *.exe && -f dist/C-Connect-Codesigning.cer ]]; then
+      FILES+=(dist/C-Connect-Codesigning.cer); break
     fi
   done
 fi
@@ -63,7 +66,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H @"$HDR" "$API/releases/$TAG")
 if [[ "$code" == 404 ]]; then
   [[ -n "$NOTES" ]] || { echo "Release $TAG existiert nicht – mit --notes datei anlegen." >&2; exit 1; }
   curl -sf -H @"$HDR" -X POST "$API/releases" --data-urlencode "tag_name=$TAG" \
-    --data-urlencode "name=Verbindungsmanager $VER" --data-urlencode "description@$NOTES" >/dev/null
+    --data-urlencode "name=C-Connect $VER" --data-urlencode "description@$NOTES" >/dev/null
   echo "Release $TAG angelegt."
 elif [[ "$code" != 200 ]]; then
   echo "GitLab antwortet mit $code auf $API/releases/$TAG" >&2; exit 1
@@ -74,7 +77,7 @@ for f in "${FILES[@]}"; do
   name=$(basename "$f"); title=$(label "$f")
   printf '%s: hochladen … ' "$name"
   code=$(curl -s -o /dev/null -w '%{http_code}' -H @"$HDR" --upload-file "$f" \
-    "$API/packages/generic/verbindungsmanager/$VER/$name")
+    "$API/packages/generic/c-connect/$VER/$name")
   [[ "$code" == 201 ]] || { echo "Fehler $code"; exit 1; }
   # alten Link gleichen Namens entfernen, dann neu anlegen
   old=$(printf '%s' "$LINKS" | python3 -c 'import sys,json
@@ -84,7 +87,7 @@ print(" ".join(str(l["id"]) for l in json.load(sys.stdin) if l["name"]==t))' "$t
   type=package; [[ "$name" == *.cer ]] && type=other
   curl -sf -H @"$HDR" -X POST "$API/releases/$TAG/assets/links" \
     --data-urlencode "name=$title" \
-    --data-urlencode "url=$API/packages/generic/verbindungsmanager/$VER/$name" \
+    --data-urlencode "url=$API/packages/generic/c-connect/$VER/$name" \
     --data-urlencode "direct_asset_path=/$name" --data-urlencode "link_type=$type" >/dev/null
   echo "verknüpft als „${title}“"
 done

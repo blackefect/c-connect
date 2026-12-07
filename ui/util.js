@@ -257,6 +257,26 @@ function xtermTheme(t = currentTheme()) {
 }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
+// ---------- Terminal-Einstellungen ----------
+// Allgemein unter Einstellungen › Darstellung › Terminal; eine SSH-Verbindung kann einzelne Werte
+// selbst festlegen (Felder term* in der Verbindung, leer = wie in den Einstellungen).
+const TERM_CURSORS = [['block', 'Block'], ['underline', 'Unterstrich'], ['bar', 'Strich']];
+const TERM_KEYS = ['termTheme', 'termFontFamily', 'termFontSize', 'termLineHeight', 'termCursor', 'termBlink', 'termScrollback'];
+function withMono(f) { return /\bmonospace\b/i.test(f) ? f : `${f}, monospace`; }
+function termPrefs(conn) {
+  const c = conn || {}, s = S.settings;
+  return {
+    theme: (c.termTheme && allThemes()[c.termTheme]) || currentTheme(),
+    // Rückfall auf monospace, falls die Schrift (z. B. über die Sync-Datei) auf diesem Rechner fehlt
+    fontFamily: withMono(c.termFontFamily || s.terminalFontFamily || 'monospace'),
+    fontSize: +c.termFontSize || s.terminalFontSize || 14,
+    lineHeight: +c.termLineHeight || s.terminalLineHeight || 1,
+    cursorStyle: c.termCursor || s.terminalCursor || 'block',
+    cursorBlink: c.termBlink === 'on' ? true : c.termBlink === 'off' ? false : s.terminalBlink !== false,
+    scrollback: +c.termScrollback || s.scrollback || 10000,
+  };
+}
+
 // ---------- Daten ----------
 const TYPES = [['ssh', 'SSH (Terminal)'], ['rdp', 'RDP'], ['vnc', 'VNC'], ['sftp', 'SFTP / SCP (Dateien)'],
                ['teamviewer', 'TeamViewer'], ['web', 'Web-Oberfläche (im Tab)']];

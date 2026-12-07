@@ -5,7 +5,7 @@
 # als vertrauenswürdig eingespielt (siehe README › Signatur unter Windows).
 set -euo pipefail
 DIR="${VM_SIGN_DIR:-$HOME/.config/verbindungsmanager-signing}"
-NAME="${1:-Verbindungsmanager}"
+NAME="${1:-C-Connect}"
 mkdir -p "$DIR"; chmod 700 "$DIR"
 if [[ -e "$DIR/codesign.key" ]]; then echo "Zertifikat existiert bereits: $DIR" >&2; exit 1; fi
 umask 077

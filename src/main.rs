@@ -1,4 +1,4 @@
-//! Verbindungsmanager – SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen
+//! C-Connect – SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen
 //! verwalten. Rust-Kern + Tauri-Oberfläche, läuft unter Linux, Windows und macOS.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -387,8 +387,8 @@ fn sync_now(app: tauri::AppHandle) -> Value {
     app.state::<AppState>().sync.lock().unwrap().status()
 }
 
-/// Sync-Datei von der Befehlszeile: `verbindungsmanager --sync <datei>` oder
-/// `verbindungsmanager <datei.vmsync>` (z. B. per Doppelklick/„Öffnen mit“).
+/// Sync-Datei von der Befehlszeile: `c-connect --sync <datei>` oder
+/// `c-connect <datei.vmsync>` (z. B. per Doppelklick/„Öffnen mit“).
 fn sync_arg() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(i) = args.iter().position(|a| a == "--sync") {
@@ -837,7 +837,7 @@ fn main() {
         })
         .setup(|app| {
             let mut wb = tauri::window::WindowBuilder::new(app, "main")
-                .title("Verbindungsmanager")
+                .title("C-Connect")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(640.0, 420.0);
             // Keine eigene Titelleiste: die Kopfleiste der App übernimmt Ziehen und Fensterknöpfe.
@@ -904,7 +904,7 @@ fn main() {
             web_reload, web_trust, web_fill
         ])
         .build(tauri::generate_context!())
-        .expect("Verbindungsmanager konnte nicht starten")
+        .expect("C-Connect konnte nicht starten")
         .run(|app, ev| {
             // Letzte Änderungen vor dem Beenden noch in die Sync-Datei schreiben
             if let tauri::RunEvent::Exit = ev {

@@ -1,6 +1,6 @@
-# Verbindungsmanager (Rust + Tauri)
+# C-Connect (Rust + Tauri)
 
-SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten – Neubau der
+C-Connect (bis Version 2.5 „Verbindungsmanager“): SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten – Neubau der
 bisherigen Python/GTK-Version in Rust. Läuft unter **Linux, Windows und macOS**.
 
 ## Aufbau
@@ -16,6 +16,17 @@ bisherigen Python/GTK-Version in Rust. Läuft unter **Linux, Windows und macOS**
 Dateiformate sind **kompatibel** mit der bisherigen Version: `connections.json`,
 `settings.json`, eigene Themes, Symbole, Tresor (`tresor.vmvault`) und Export (`.vmexport`).
 
+**Neuer Name ab 2.6.0:** Programm `c-connect`, App `C-Connect.app`, Pakete `c-connect` bzw.
+`C-Connect_<Version>_…`. Bewusst unverändert bleiben alles, woran gespeicherte Daten hängen:
+Konfigurationsordner (`~/.config/verbindungsmanager`, unter macOS
+`~/Library/Application Support/verbindungsmanager`, unter Windows `%APPDATA%\verbindungsmanager`),
+Cache-Ordner, App-Kennung `de.local.verbindungsmanager`, Schlüsselbund-Einträge
+(`de.local.Verbindungsmanager`), Dateiformate und -endungen (`.vmsync`, `.vmvault`, `.vmexport`)
+sowie der Signaturordner `~/.config/verbindungsmanager-signing`. Verbindungen und Passwörter
+bleiben also nach dem Update erhalten. Die Linux-Pakete ersetzen das alte Paket
+`verbindungsmanager`; unter Windows und macOS das alte Programm „Verbindungsmanager“ nach dem
+Update von Hand deinstallieren bzw. löschen.
+
 ## Oberfläche
 
 Angelehnt an Royal TSX unter macOS: keine eigene Titelleiste (Kopfleiste zum Verschieben,
@@ -25,7 +36,7 @@ farbigen Symbolkacheln, Fenstertabs, schlanke Linien-Symbole.
 Unter **Windows** folgt die Oberfläche dem Fluent-Design von Windows 11: Segoe UI, eckige
 Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Unterstrich,
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
-Zum Ansehen unter Linux: `VM_LOOK=windows verbindungsmanager`.
+Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
 ## Web-Oberflächen
 
@@ -65,7 +76,28 @@ Krypto-Bibliotheken festlegt, die sich nicht mit russh im Hauptprogramm vertrage
 Der SFTP-Dateibereich neben dem SSH-Terminal wird unter *Einstellungen › Verbindungen*
 als Standard ein- und ausgeschaltet; je Verbindung lässt sich im Bearbeiten-Dialog „Immer öffnen“ oder „Nie öffnen“ festlegen (Feld `sftpPanel`). Änderungen wirken sofort auch auf offene SSH-Tabs.
 
-Kopieren und Links im SSH-Terminal:
+## Terminal-Darstellung je Verbindung
+
+Schriftart, Schriftgröße, Zeilenhöhe, Cursor (Form, Blinken) und Verlauf gelten allgemein unter
+*Einstellungen › Darstellung › Terminal*. Jede SSH-Verbindung kann unter *Bearbeiten › Terminal*
+eigene Werte festlegen – samt **Farbschema** (jedes eingebaute oder eigene Theme, z. B. rot für
+Produktivsysteme). Leere Felder übernehmen die allgemeinen Werte; eine Vorschau zeigt das Ergebnis.
+Gespeichert wird in der Verbindung (Felder `termTheme`, `termFontFamily`, `termFontSize`,
+`termLineHeight`, `termCursor`, `termBlink`, `termScrollback`), die Werte wandern also mit Export
+und Sync-Datei. Fehlt eine Schrift auf einem Rechner, nimmt das Terminal `monospace`.
+Änderungen wirken sofort auf offene Tabs.
+
+## Seitenleiste automatisch ausblenden
+
+Unter *Einstellungen › Darstellung › Seitenleiste* lässt sich die Leiste automatisch ausblenden;
+sie erscheint, wenn die Maus an den linken Fensterrand fährt. Einstellbar sind dort außerdem
+**Einblenden nach** (Verweildauer am Rand, Standard 0 ms = sofort), **Ausblenden nach**
+(wie lange sie nach dem Verlassen sichtbar bleibt, Standard 300 ms) und die **Dauer der
+Animation** (Standard 240 ms, 0 = ohne).
+
+## Kopieren und Links im SSH-Terminal
+
+
 
 * **Kopieren:** Text markieren, dann Strg+C. Ohne Markierung bleibt Strg+C der Abbruch.
   Alternativ Strg+Umschalt+C, Strg+Einfg oder Rechtsklick › Kopieren. Unter
@@ -132,12 +164,12 @@ gewinnt die Sync-Datei; der lokale Stand landet als Kopie in `sync-konflikte/`.
 
 Synchronisiert werden Verbindungen und Ordner, der eigene Tresor (weiterhin mit dem
 Masterpasswort verschlüsselt), Themes, eigene Symbole und gemeinsame Einstellungen.
-Rechnerspezifisch bleiben Terminal-Schriftart, SSH-Agent, Breite der
+Rechnerspezifisch bleiben Terminal-Schriftart, SSH-Agent, Breite und Zeiten der
 Seitenleiste und RDP/VNC-Startwerte. Passwörter im System-Schlüsselbund werden **nicht**
 synchronisiert – dafür den eigenen Tresor verwenden.
 
 Die Sync-Datei lässt sich auch beim Start übergeben:
-`verbindungsmanager --sync /pfad/verbindungsmanager.vmsync` (oder einfach den Pfad einer
+`c-connect --sync /pfad/c-connect.vmsync` (oder einfach den Pfad einer
 `.vmsync`-Datei als Argument); sie wird dann für die folgenden Starts gemerkt.
 
 ## Bauen
@@ -147,7 +179,7 @@ Voraussetzungen: Rust (https://rustup.rs) und die Tauri-Systempakete
 
 ```sh
 ./install.sh              # Linux: bauen und für den Benutzer installieren
-cargo build --release     # nur bauen → target/release/verbindungsmanager
+cargo build --release     # nur bauen → target/release/c-connect
 cargo test                # Unit-Tests (u. a. Kompatibilität zur Python-Version)
 ```
 
@@ -161,21 +193,48 @@ siehe *Signatur unter macOS*). Alle bauen `vm-remote` mit und legen es ins Paket
 
 Hochladen ins GitLab-Release: `packaging/upload-release.sh <Version> [Dateien]` – ohne
 Dateiangabe alle Pakete dieser Version aus `dist/`. Token in `GITLAB_TOKEN` oder
-`~/.config/gitlab-token`.
+`~/.config/gitlab-token`. Auf dem Mac geht Bauen und Hochladen in einem Schritt:
+`CI=true packaging/build-macos.sh universal --upload` (siehe *macOS: bauen und hochladen*).
+
+### macOS: bauen und hochladen
+
+Einmalig auf dem Mac:
+
+```sh
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+cargo install tauri-cli --version "^2" --locked
+git clone git@172.20.40.20:root/verbindungsmanager.git && cd verbindungsmanager
+git checkout sync-und-tresor
+# GitLab-Token (Rechte: api) ablegen – nie ins Repo
+printf '%s' 'TOKEN' > ~/.config/gitlab-token && chmod 600 ~/.config/gitlab-token
+```
+
+Je Version (das Tag `v<Version>` und das Release müssen auf GitLab bereits existieren,
+sonst `--notes notizen.md` angeben, dann legt das Skript das Release an):
+
+```sh
+git pull && git checkout v<Version>
+CI=true packaging/build-macos.sh universal --upload
+```
+
+Das Skript prüft vor dem Bauen, ob ein Token da ist, baut die universelle `.dmg`, prüft
+Architekturen und Signatur und hängt `dist/C-Connect_<Version>_universal.dmg` an das Release
+(ein gleichnamiger Link wird ersetzt).
 
 ### Signatur unter Windows
 
 `packaging/windows/make-cert.sh` legt einmalig ein selbstsigniertes Code-Signing-Zertifikat an
 (`~/.config/verbindungsmanager-signing`, nicht im Repo). Ist es vorhanden, signiert
 `build-windows.sh` Programm, `vm-remote.exe`, Deinstallationsprogramm und Setup (Authenticode,
-SHA-256, mit Zeitstempel) und legt `Verbindungsmanager-Codesigning.cer` nach `dist/`.
+SHA-256, mit Zeitstempel) und legt `C-Connect-Codesigning.cer` nach `dist/`.
 
-Damit Windows den Herausgeber „Verbindungsmanager“ als vertrauenswürdig anzeigt, das
+Damit Windows den Herausgeber als vertrauenswürdig anzeigt, das
 Zertifikat auf den Rechnern einspielen – per Gruppenrichtlinie oder als Administrator:
 
 ```powershell
-certutil -addstore -f Root Verbindungsmanager-Codesigning.cer
-certutil -addstore -f TrustedPublisher Verbindungsmanager-Codesigning.cer
+certutil -addstore -f Root C-Connect-Codesigning.cer
+certutil -addstore -f TrustedPublisher C-Connect-Codesigning.cer
 ```
 
 Ohne eingespieltes Zertifikat bleibt die Signatur gültig, gilt aber als „unbekannter
@@ -187,7 +246,7 @@ die Datei Reputation hat – das gilt seit 2024 auch für gekaufte (OV/EV-)Zerti
 `packaging/macos/make-cert.sh` richtet einmalig die selbstsignierte Signatur ein: Es übernimmt
 ein vorhandenes Zertifikat aus `~/.config/verbindungsmanager-signing` (z. B. das für Windows)
 oder erzeugt ein neues und legt dort einen eigenen Schlüsselbund an (`macos-signing.keychain-db`).
-`build-macos.sh` signiert dann App und `vm-remote` damit (Herausgeber „Verbindungsmanager“,
+`build-macos.sh` signiert dann App und `vm-remote` damit (Herausgeber laut Zertifikat,
 Hardened Runtime), auch ohne Bildschirmsitzung. Ohne Zertifikat wird ad-hoc signiert, mit
 `VM_MAC_SIGN_ID` eine andere Identität (z. B. Apple „Developer ID“ samt Notarisierung).
 
@@ -197,7 +256,7 @@ trotzdem, das verhindert nur ein Apple-Zertifikat mit Notarisierung. Einmalig Re
 Öffnen (bzw. *Systemeinstellungen › Datenschutz & Sicherheit › Trotzdem öffnen*) oder:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app
+xattr -dr com.apple.quarantine /Applications/C-Connect.app
 ```
 
 ## Unterschiede je Betriebssystem

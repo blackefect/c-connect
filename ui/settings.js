@@ -49,18 +49,34 @@ function openPreferences(page = 'look', editTheme = null) {
     }
     const width = h('input', {type: 'number', min: 200, max: 700, step: 10, value: S.settings.sidebarWidth || 300, style: {maxWidth: '100px'},
       onchange: () => { App.setSidebarWidth(+width.value); }});
+    const ms = (key, def, min, max, step) => {
+      const inp = h('input', {type: 'number', min, max, step, value: S.settings[key] ?? def, style: {maxWidth: '100px'},
+        onchange: () => { const v = Math.max(min, Math.min(max, Math.round(+inp.value || 0))); inp.value = v; setSetting(key, v); App.applyLayout(); }});
+      return h('span', {style: {display: 'inline-flex', alignItems: 'center', gap: '6px'}}, inp, h('span', {class: 'dim small'}, 'ms'));
+    };
+    const autoRows = [
+      row('Einblenden nach', 'Wie lange die Maus am linken Rand verweilen muss · 0 = sofort', ms('sidebarShowDelay', 0, 0, 3000, 50)),
+      row('Ausblenden nach', 'Wie lange die Leiste nach dem Verlassen noch sichtbar bleibt', ms('sidebarHideDelay', 300, 0, 10000, 100)),
+      row('Dauer der Animation', 'Ein- und Ausfahren · 0 = ohne Animation', ms('sidebarAnimation', 240, 0, 1000, 20))];
+    const syncAuto = () => autoRows.forEach(r => r.classList.toggle('disabled', !S.settings.autohide));
+    syncAuto();
     const fontFam = h('input', {value: S.settings.terminalFontFamily || 'monospace', onchange: () => { setSetting('terminalFontFamily', fontFam.value || 'monospace'); App.applyTermPrefs(); }});
     const fontSize = h('input', {type: 'number', min: 6, max: 40, value: S.settings.terminalFontSize || 14, style: {maxWidth: '90px'}, onchange: () => { setSetting('terminalFontSize', +fontSize.value || 14); App.applyTermPrefs(); }});
+    const lineH = h('input', {type: 'number', min: 1, max: 2, step: 0.05, value: S.settings.terminalLineHeight || 1, style: {maxWidth: '90px'}, onchange: () => { setSetting('terminalLineHeight', Math.max(1, Math.min(2, +lineH.value || 1))); App.applyTermPrefs(); }});
     const scroll = h('input', {type: 'number', min: 1000, max: 500000, step: 1000, value: S.settings.scrollback || 10000, style: {maxWidth: '120px'}, onchange: () => { setSetting('scrollback', +scroll.value || 10000); App.applyTermPrefs(); }});
     return h('div', {},
       group('Aussehen', null, row('Theme', 'Farben für Oberfläche und Terminal', themeSel)),
       group('Eigene Themes', null, ...own),
       group('Seitenleiste', null,
-        row('Automatisch ausblenden', 'Erscheint, wenn die Maus an den linken Fensterrand fährt', switchEl(!!S.settings.autohide, v => { setSetting('autohide', v); App.applyLayout(); })),
+        row('Automatisch ausblenden', 'Erscheint, wenn die Maus an den linken Fensterrand fährt', switchEl(!!S.settings.autohide, v => { setSetting('autohide', v); App.applyLayout(); syncAuto(); })),
+        ...autoRows,
         row('Breite', 'In Pixeln – auch durch Ziehen am rechten Rand der Leiste', width)),
-      group('Terminal', 'Gilt sofort für alle offenen SSH-Tabs',
+      group('Terminal', 'Standard für alle SSH-Verbindungen, gilt sofort auch für offene Tabs. Einzelne Verbindungen können Farben, Schrift und Cursor abweichend festlegen (Verbindung bearbeiten › Terminal).',
         row('Schriftart', 'Name der Schrift, z. B. „Source Code Pro“ oder „monospace“', fontFam),
         row('Schriftgröße', null, fontSize),
+        row('Zeilenhöhe', '1 = eng, 1.2 = etwas luftiger', lineH),
+        row('Cursor', null, selectEl(TERM_CURSORS, S.settings.terminalCursor || 'block', v => { setSetting('terminalCursor', v); App.applyTermPrefs(); })),
+        row('Cursor blinkt', null, switchEl(S.settings.terminalBlink !== false, v => { setSetting('terminalBlink', v); App.applyTermPrefs(); })),
         row('Verlauf (Scrollback)', 'Wie viele Zeilen man im Terminal zurückscrollen kann', scroll),
         row('Markierten Text sofort kopieren', 'Wie in PuTTY: Markieren genügt, ohne Strg+C. Kopieren geht sonst mit Strg+C (bei Markierung), Strg+Umschalt+C oder per Rechtsklick.',
           switchEl(!!S.settings.copyOnSelect, v => setSetting('copyOnSelect', v)))));
@@ -179,7 +195,7 @@ function openPreferences(page = 'look', editTheme = null) {
           needFile(h('div', {class: 'row clickable', onclick: exportVault}, h('div', {class: 'label'}, h('div', {class: 't'}, 'Tresor exportieren …'), h('div', {class: 's'}, 'Bleibt mit dem Masterpasswort verschlüsselt')), ico('save'))),
           needFile(h('div', {class: 'row clickable', onclick: importVault}, h('div', {class: 'label'}, h('div', {class: 't'}, 'Tresor importieren …'), h('div', {class: 's'}, 'Einträge einer .vmvault-Datei übernehmen')), ico('upload')))),
         h('div', {class: 'group'}, h('h3', {}, 'Bitwarden'), h('p', {class: 'desc'},
-          'Bitwarden wird als SSH-Agent genutzt: private Schlüssel bleiben im Bitwarden-Tresor, der Verbindungsmanager sieht sie nie. ' +
+          'Bitwarden wird als SSH-Agent genutzt: private Schlüssel bleiben im Bitwarden-Tresor, C-Connect sieht sie nie. ' +
           'Einstellbar je Verbindung oder als Standard unter „Verbindungen“. ' + (S.bitwarden ? 'Der Bitwarden-Agent wurde gefunden.' : 'Der Bitwarden-Agent wurde nicht gefunden (Bitwarden-Desktop → Einstellungen → „SSH-Agent aktivieren“).'))));
     }
     async function switchStore(toVault) {
@@ -215,7 +231,7 @@ function openPreferences(page = 'look', editTheme = null) {
         }}]});
     }
     async function exportVault() {
-      const f = await dlg.save({defaultPath: `verbindungsmanager-tresor-${new Date().toISOString().slice(0, 10)}.vmvault`});
+      const f = await dlg.save({defaultPath: `c-connect-tresor-${new Date().toISOString().slice(0, 10)}.vmvault`});
       if (!f) return;
       try { await invoke('vault_export', {path: f}); toast('Tresor exportiert – weiterhin mit dem Masterpasswort verschlüsselt'); }
       catch (e) { alertBox('Export fehlgeschlagen', String(e)); }

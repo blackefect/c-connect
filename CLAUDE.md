@@ -1,13 +1,21 @@
-# Verbindungsmanager (Rust/Tauri 2) – Hinweise für Claude Code
+# C-Connect (Rust/Tauri 2) – Hinweise für Claude Code
 
 Der Nutzer schreibt Deutsch; Antworten, Oberflächentexte, Kommentare und Commit-Nachrichten
 ebenfalls auf Deutsch.
 
 ## Worum es geht
-Verbindungsmanager im Stil von Royal TSX: SSH-Terminal mit SFTP-Bereich, RDP und VNC im Tab,
+C-Connect (bis 2.5 „Verbindungsmanager“) im Stil von Royal TSX: SSH-Terminal mit SFTP-Bereich, RDP und VNC im Tab,
 TeamViewer, Web-Oberflächen, Tresor oder System-Schlüsselbund, Sync-Datei. Neubau einer älteren
 Python/GTK-Version; beide teilen die Konfiguration (`~/.config/verbindungsmanager` unter Linux).
 Funktionsumfang und Bedienung: README.md.
+
+Name seit 2.6.0: **C-Connect** (Programm `c-connect`, `C-Connect.app`, Pakete `c-connect`,
+Dateien `C-Connect_<Ver>_…`). Absichtlich beim alten Namen bleiben – nicht „aufräumen“:
+Konfigurations- und Cache-Ordner `verbindungsmanager`, App-Kennung `de.local.verbindungsmanager`
+(auch Flatpak-ID), `APP_SCHEMA` im Schlüsselbund, Format-Kennungen (`verbindungsmanager-sync`,
+`-vault`, `-export`), Dateiendungen `.vm*`, Signaturordner `~/.config/verbindungsmanager-signing`
+samt `Verbindungsmanager-Codesigning.cer` darin, GitLab-Repo `root/verbindungsmanager`.
+Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Aufbau
 - `src/` – Rust-Kern (Tauri-Befehle in `main.rs`; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
@@ -25,7 +33,7 @@ Funktionsumfang und Bedienung: README.md.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.5.4`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.6.0`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
@@ -38,7 +46,7 @@ Funktionsumfang und Bedienung: README.md.
 |---|---|---|
 | Linux (auf dem Linux-Rechner) | `packaging/build-linux.sh` | deb, rpm, AppImage, Arch, Flatpak |
 | Windows (unter Linux per Docker) | `packaging/build-windows.sh` | signierter NSIS-Installer + `.cer` |
-| macOS (nur auf einem Mac) | `packaging/build-macos.sh [universal\|aarch64\|x86_64]` | `Verbindungsmanager_<Ver>_universal.dmg` |
+| macOS (nur auf einem Mac) | `packaging/build-macos.sh [universal\|aarch64\|x86_64] [--upload]` | `C-Connect_<Ver>_universal.dmg` |
 
 Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptprogramm findet
 `vm-remote` im Debug-Build unter `remote/target/`).
@@ -50,7 +58,7 @@ macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund 
 Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket:
 - Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
   baut; **keine macOS-spezifischen Code-Änderungen nötig**.
-- `CI=true packaging/build-macos.sh universal` erzeugt `dist/Verbindungsmanager_<Ver>_universal.dmg`
+- `CI=true packaging/build-macos.sh universal` erzeugt `dist/C-Connect_<Ver>_universal.dmg`
   (~16 MB); beide Programme x86_64+arm64, `vm-remote` in `Contents/MacOS`, Ad-hoc-Signatur gültig.
   `rustup target add x86_64-apple-darwin` erledigt das Skript selbst.
 - App startet aus dem Bundle; `~/Library/Application Support/…` wird erst beim ersten Speichern
@@ -78,14 +86,14 @@ Ablauf auf dem Mac:
    und wieder lesen, Tresor, Sync-Datei. Log von vm-remote: `~/.cache/verbindungsmanager/vm-remote.log`
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
-5. Hochladen: `packaging/upload-release.sh <Version> dist/Verbindungsmanager_<Version>_universal.dmg`
-   (aktuell 2.5.4). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
+5. Hochladen: `CI=true packaging/build-macos.sh universal --upload` baut und hängt die .dmg an
+   das Release (oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_universal.dmg`). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
    anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`, Feld `description`) und eine
    Installationszeile für macOS ergänzen.
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 
 Signatur: selbstsigniert, nicht notarisiert (kein Apple-Entwicklerkonto). Auf dem Mac liegt seit
-2026-12-07 ein eigenes Zertifikat „Verbindungsmanager“ (SHA-1 3E7196F6B65E26F240136A67FD0DC82A97AF056B,
+2026-12-07 ein eigenes Zertifikat „Verbindungsmanager“ (Name bleibt, SHA-1 3E7196F6B65E26F240136A67FD0DC82A97AF056B,
 gültig bis 2036) in `~/.config/verbindungsmanager-signing` samt Schlüsselbund
 `macos-signing.keychain-db` (angelegt mit `packaging/macos/make-cert.sh`); es ist ein anderes als
 das Windows-Zertifikat auf dem Linux-Rechner – nicht durch Kopieren überschreiben, sonst ändert
@@ -93,7 +101,7 @@ sich die Signatur und Nutzer werden einmal erneut nach dem Schlüsselbund-Zugrif
 `build-macos.sh` nimmt den Schlüsselbund nur während des Builds in die Suchliste auf (Tauri ruft
 `codesign` ohne `--keychain` auf). Mit echter Identität schaltet Tauri die Hardened Runtime ein;
 die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick › Öffnen starten oder
-`xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app` ausführen.
+`xattr -dr com.apple.quarantine /Applications/C-Connect.app` ausführen.
 
 ## Design-Vorgaben des Nutzers
 - Look wie Royal TSX unter macOS: keine Fenster-Titelleiste, die Kopfleiste zieht das Fenster.
@@ -101,6 +109,10 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   GTK-Stil; unter Windows Fluent-Stil (`:root.look-windows`, Test mit `VM_LOOK=windows`).
 - Schlanke geometrische Icons, farbige Symbolkacheln im Baum.
 - SFTP-Bereich neben SSH: Standard in den Einstellungen, je Verbindung überschreibbar.
+- Terminal (Theme, Schrift, Größe, Zeilenhöhe, Cursor, Scrollback): Standard in den Einstellungen,
+  je SSH-Verbindung überschreibbar (Felder `term*`, Liste `TERM_KEYS`/`termPrefs()` in `ui/util.js`).
+- Seitenleiste „automatisch ausblenden“: Einblend-/Ausblendverzögerung und Animationsdauer
+  einstellbar (`sidebarShowDelay`, `sidebarHideDelay`, `sidebarAnimation`, rechnerspezifisch).
 
 ## Testumgebung
 Auf dem Linux-Rechner laufen Docker-Testserver (nur an 127.0.0.1 gebunden, von außen nicht

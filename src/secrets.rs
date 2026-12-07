@@ -115,7 +115,7 @@ mod system {
         if col.is_locked().await.unwrap_or(false) {
             col.unlock().await.map_err(|e| e.to_string())?;
         }
-        col.create_item(&format!("Verbindungsmanager: {label}"), attrs(id), value.as_bytes(),
+        col.create_item(&format!("C-Connect: {label}"), attrs(id), value.as_bytes(),
                         true, "text/plain")
             .await
             .map_err(|e| e.to_string())?;
@@ -197,7 +197,7 @@ impl Vault {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&text).map_err(|_| "Keine gültige Tresor-Datei.".to_string())?;
         if v.get("format").and_then(|f| f.as_str()) != Some(VAULT_FORMAT) || v.get("secrets").is_none() {
-            return Err("Das ist keine Tresor-Datei des Verbindungsmanagers.".into());
+            return Err("Das ist keine Tresor-Datei von C-Connect.".into());
         }
         Ok(v)
     }

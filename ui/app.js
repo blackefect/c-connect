@@ -134,7 +134,7 @@ const Tabs = {
     tab.pane.classList.add('active');
     this.renderBar();
     App.relayout();
-    $('#title').textContent = tab === this.overview ? 'Verbindungsmanager' : tab.title;
+    $('#title').textContent = tab === this.overview ? 'C-Connect' : tab.title;
     $('#subtitle').textContent = tab === this.overview ? '' : tab.subtitle();
     $('#webfill-btn').classList.toggle('hidden', tab.kind !== 'web');
     tab.activate();
@@ -169,7 +169,7 @@ function updateOverview() {
   const p = clear(Tabs.overview.pane);
   const n = Tree.selectedNode();
   if (!n) {
-    p.append(statusPage({icon: tileUrl('server', accentColor()), title: 'Verbindungsmanager',
+    p.append(statusPage({icon: tileUrl('server', accentColor()), title: 'C-Connect',
       text: `${connections().length} gespeicherte Verbindungen.\nLinks eine Verbindung wählen und mit Doppelklick verbinden, oder über + eine neue anlegen.`}));
     return;
   }
@@ -229,10 +229,11 @@ const App = {
         if (forget) await withUnlock(() => invoke('secret_clear', {id: result.id}));
         if (pw) await withUnlock(() => invoke('secret_set', {id: result.id, label: result.name, value: pw}));
       }
-      // offene SSH-Tabs dieser Verbindung: Dateibereich sofort anpassen
+      // offene SSH-Tabs dieser Verbindung: Dateibereich und Terminal-Darstellung sofort anpassen
       for (const t of Tabs.list) if (t.setFiles && t.conn.id === result.id) {
-        if (result.sftpPanel) t.conn.sftpPanel = result.sftpPanel; else delete t.conn.sftpPanel;
+        for (const k of ['sftpPanel', ...TERM_KEYS]) if (result[k] !== undefined) t.conn[k] = result[k]; else delete t.conn[k];
         t.setFiles(t.wantsFiles());
+        t.applyPrefs();
       }
       await saveData();
       S.selected = nodeKey(f.node.type === 'folder' ? f.node : result);
@@ -273,6 +274,7 @@ const App = {
   applyLayout() {
     document.body.classList.toggle('autohide', !!S.settings.autohide);
     document.documentElement.style.setProperty('--sidebar-w', (S.settings.sidebarWidth || 300) + 'px');
+    document.documentElement.style.setProperty('--side-anim', (S.settings.sidebarAnimation ?? 240) + 'ms');
     if (!S.settings.autohide) document.body.classList.remove('side-open');
     this.relayout();
   },
@@ -289,6 +291,15 @@ const App = {
     this.relayout();
   },
   hideSidebar() { document.body.classList.remove('side-open'); },
+  // Zeiten für das automatische Ein-/Ausblenden (Einstellungen › Darstellung › Seitenleiste)
+  showSidebarSoon() {
+    if (this.showT) return;
+    const ms = S.settings.sidebarShowDelay ?? 0;
+    if (ms <= 0) { document.body.classList.add('side-open'); return; }
+    this.showT = setTimeout(() => { this.showT = null; document.body.classList.add('side-open'); }, ms);
+  },
+  cancelShow() { clearTimeout(this.showT); this.showT = null; },
+  hideSidebarSoon() { clearTimeout(this.hideT); this.hideT = setTimeout(() => this.hideSidebar(), S.settings.sidebarHideDelay ?? 300); },
   applyTermPrefs() { for (const t of Tabs.list) if (t.applyPrefs) t.applyPrefs(); },
 
   // --- Vollbild für RDP/VNC im Tab ---
@@ -435,10 +446,13 @@ async function init() {
   document.addEventListener('mousemove', e => {
     if (document.body.classList.contains('immersive')) $('#immersive-bar').classList.toggle('show', e.clientY < 8 || $('#immersive-bar').matches(':hover'));
     if (S.settings.autohide && !document.body.classList.contains('immersive')) {
-      if (e.clientX <= 12) { clearTimeout(App.hideT); document.body.classList.add('side-open'); }
-      else if (document.body.classList.contains('side-open') && e.clientX > $('#sidebar').getBoundingClientRect().right && !overlayCount && !App.dragging) {
-        clearTimeout(App.hideT); App.hideT = setTimeout(() => App.hideSidebar(), 300);
-      } else if (e.clientX <= $('#sidebar').getBoundingClientRect().right) clearTimeout(App.hideT);
+      const open = document.body.classList.contains('side-open');
+      if (e.clientX <= 12) { clearTimeout(App.hideT); if (!open) App.showSidebarSoon(); }
+      else {
+        App.cancelShow();
+        if (open && e.clientX > $('#sidebar').getBoundingClientRect().right && !overlayCount && !App.dragging) App.hideSidebarSoon();
+        else if (e.clientX <= $('#sidebar').getBoundingClientRect().right) clearTimeout(App.hideT);
+      }
     }
   });
   // Über einer Webseite (eigene native Ansicht) kommen keine Mausbewegungen an –
@@ -446,8 +460,9 @@ async function init() {
   $('#sidebar').addEventListener('mouseleave', e => {
     if (!S.settings.autohide || !document.body.classList.contains('side-open') || overlayCount || App.dragging) return;
     if (e.clientX <= 12) return;
-    clearTimeout(App.hideT); App.hideT = setTimeout(() => App.hideSidebar(), 300);
+    App.hideSidebarSoon();
   });
+  $('#edge').addEventListener('mouseleave', () => App.cancelShow());
   $('#sidebar').addEventListener('mouseenter', () => clearTimeout(App.hideT));
   // Seitenleiste in der Breite ziehen; Doppelklick = Standardbreite
   const grip = $('#grip');

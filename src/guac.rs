@@ -81,7 +81,7 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
     let state = app.state::<AppState>();
     let Some(helper) = helper_path() else {
         let _ = events.send(GuacEvent::Error { message:
-            "Das RDP/VNC-Modul (vm-remote) fehlt. Bitte den Verbindungsmanager neu installieren.".into() });
+            "Das RDP/VNC-Modul (vm-remote) fehlt. Bitte C-Connect neu installieren.".into() });
         return;
     };
     let kind = if s(&conn, "type") == "vnc" { "vnc" } else { "rdp" };

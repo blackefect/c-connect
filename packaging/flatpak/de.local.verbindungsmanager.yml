@@ -1,4 +1,4 @@
-# Flatpak-Paket des Verbindungsmanagers – gebaut aus dem Quelltext in der GNOME-SDK.
+# Flatpak-Paket von C-Connect – gebaut aus dem Quelltext in der GNOME-SDK.
 # Bauen:  packaging/build-linux.sh flatpak   (oder flatpak-builder direkt, siehe README)
 app-id: de.local.verbindungsmanager
 runtime: org.gnome.Platform
@@ -6,7 +6,7 @@ runtime-version: '49'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: verbindungsmanager
+command: c-connect
 finish-args:
   - --share=ipc
   - --share=network
@@ -27,19 +27,19 @@ finish-args:
   # FreeRDP, TigerVNC und TeamViewer auf dem Host starten
   - --talk-name=org.freedesktop.Flatpak
 modules:
-  - name: verbindungsmanager
+  - name: c-connect
     buildsystem: simple
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
-        CARGO_HOME: /run/build/verbindungsmanager/cargo
+        CARGO_HOME: /run/build/c-connect/cargo
       # lokaler Bau: Abhängigkeiten von crates.io laden
       build-args:
         - --share=network
     build-commands:
       - cargo build --release --locked
       - cd remote && cargo build --release --locked
-      - install -Dm755 target/release/verbindungsmanager /app/bin/verbindungsmanager
+      - install -Dm755 target/release/c-connect /app/bin/c-connect
       - install -Dm755 remote/target/release/vm-remote /app/bin/vm-remote
       - install -Dm644 icons/icon.png /app/share/icons/hicolor/512x512/apps/de.local.verbindungsmanager.png
       - install -Dm644 icons/128x128.png /app/share/icons/hicolor/128x128/apps/de.local.verbindungsmanager.png

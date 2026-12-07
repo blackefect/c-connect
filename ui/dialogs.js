@@ -249,6 +249,45 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     h('p', {class: 'desc'}, `Standard laut Einstellungen: ${S.settings.sftpWithSsh !== false ? 'an' : 'aus'}. Hier für diese Verbindung festlegen.`),
     h('div', {class: 'rows'}, row('SFTP-Dateibereich parallel öffnen', 'Neben dem Terminal, über dieselbe Anmeldung', sftpSel)));
 
+  // --- Terminal (nur SSH): Farben, Schrift und Cursor je Verbindung, leer = wie in den Einstellungen ---
+  const gp = termPrefs(null), curName = currentTheme().name;
+  const tThemeSel = h('select', {onchange: () => termPreview()}, h('option', {value: ''}, `Wie in den Einstellungen (${curName})`),
+    ...orderedThemes().map(([k, t]) => h('option', {value: k, selected: k === d.termTheme}, t.name)));
+  if (d.termTheme && !allThemes()[d.termTheme]) tThemeSel.append(h('option', {value: d.termTheme, selected: true}, '(gelöschtes Theme)'));
+  const tFont = h('input', {value: d.termFontFamily || '', placeholder: S.settings.terminalFontFamily || 'monospace', oninput: () => termPreview()});
+  const tSize = h('input', {type: 'number', min: 6, max: 40, value: d.termFontSize || '', placeholder: gp.fontSize, style: {maxWidth: '90px'}, oninput: () => termPreview()});
+  const tLine = h('input', {type: 'number', min: 1, max: 2, step: 0.05, value: d.termLineHeight || '', placeholder: gp.lineHeight, style: {maxWidth: '90px'}, oninput: () => termPreview()});
+  const curLabel = Object.fromEntries(TERM_CURSORS)[gp.cursorStyle];
+  const tCursor = selectEl([['', `Wie in den Einstellungen (${curLabel})`], ...TERM_CURSORS], d.termCursor || '', () => termPreview());
+  const tBlink = selectEl([['', `Wie in den Einstellungen (${gp.cursorBlink ? 'an' : 'aus'})`], ['on', 'An'], ['off', 'Aus']], d.termBlink || '', () => {});
+  const tScroll = h('input', {type: 'number', min: 1000, max: 500000, step: 1000, value: d.termScrollback || '', placeholder: gp.scrollback, style: {maxWidth: '120px'}});
+  const tPreview = h('pre', {class: 'term-preview'});
+  function termValues() {
+    const v = {};
+    if (tThemeSel.value) v.termTheme = tThemeSel.value;
+    if (tFont.value.trim()) v.termFontFamily = tFont.value.trim();
+    if (+tSize.value) v.termFontSize = Math.max(6, Math.min(40, Math.round(+tSize.value)));
+    if (+tLine.value) v.termLineHeight = Math.max(1, Math.min(2, +tLine.value));
+    if (tCursor.value) v.termCursor = tCursor.value;
+    if (tBlink.value) v.termBlink = tBlink.value;
+    if (+tScroll.value) v.termScrollback = Math.max(1000, Math.min(500000, Math.round(+tScroll.value)));
+    return v;
+  }
+  function termPreview() {
+    const tp = termPrefs(termValues()), t = tp.theme, p = t.palette;
+    const span = (i, txt, bold) => `<span style="color:${p[i]};${bold ? 'font-weight:bold' : ''}">${txt}</span>`;
+    const cur = {block: `background:${t.cursor || t.fg}`, underline: `border-bottom:2px solid ${t.cursor || t.fg}`, bar: `border-left:2px solid ${t.cursor || t.fg}`}[tp.cursorStyle];
+    Object.assign(tPreview.style, {background: t.bg, color: t.fg, fontFamily: tp.fontFamily, fontSize: tp.fontSize + 'px', lineHeight: tp.lineHeight});
+    tPreview.innerHTML = `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ ls --color\n${span(12, 'Ordner', 1)}  ${span(10, 'skript.sh', 1)}  datei.txt  ${span(1, 'fehler.log')}\n` +
+      `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ <span style="${cur}">&nbsp;</span>`;
+  }
+  const termGroup = h('div', {class: 'group'}, h('h3', {}, 'Terminal'),
+    h('p', {class: 'desc'}, 'Nur für diese Verbindung. Leere Felder übernehmen die Werte aus Einstellungen › Darstellung › Terminal.'),
+    h('div', {class: 'rows'}, h('div', {class: 'row stack'}, tPreview),
+      row('Farbschema', 'Eines der Themes, auch eigene', tThemeSel), row('Schriftart', null, tFont), row('Schriftgröße', null, tSize),
+      row('Zeilenhöhe', null, tLine), row('Cursor', null, tCursor), row('Cursor blinkt', null, tBlink), row('Verlauf (Scrollback)', 'Zeilen', tScroll)));
+  termPreview();
+
   // --- SSH-Schlüssel ---
   const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
   const keyFile = h('input', {value: d.key || '', placeholder: '~/.ssh/id_ed25519'});
@@ -279,7 +318,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   async function genKey() {
     if (keyInfo.has && !await confirmBox('Schlüssel ersetzen?', 'Der vorhandene eingebettete Schlüssel wird überschrieben.', 'Ersetzen', true)) return;
     try {
-      const info = await withUnlock(() => invoke('key_generate', {id: d.id, label: label(), comment: `${user.value || 'user'}@verbindungsmanager`}));
+      const info = await withUnlock(() => invoke('key_generate', {id: d.id, label: label(), comment: `${user.value || 'user'}@c-connect`}));
       await refreshKey(); showPublic(info.public);
     } catch (e) { alertBox('Fehler', String(e)); }
   }
@@ -303,7 +342,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       buttons: [{label: 'Schließen'}, {label: 'Kopieren', kind: 'suggested', action: async () => { await clip.writeText(pub); toast('Öffentlicher Schlüssel kopiert'); }}]});
   }
   async function exportKey() {
-    const f = await dlg.save({defaultPath: 'id_verbindungsmanager'});
+    const f = await dlg.save({defaultPath: 'id_c-connect'});
     if (!f) return;
     try { await withUnlock(() => invoke('key_export', {id: d.id, path: f})); toast('Gespeichert: ' + f); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); }
@@ -367,6 +406,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     webGroup.classList.toggle('hidden', !web);
     keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k) || (useCred && !!cc.cred.hasKey));
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
+    termGroup.classList.toggle('hidden', k !== 'ssh');
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
     keyStatus.classList.toggle('hidden', m !== 'embedded'); keyActions.classList.toggle('hidden', m !== 'embedded');
@@ -395,6 +435,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     isFolder ? null : webGroup,
     isFolder ? null : keysGroup,
     isFolder ? null : sftpGroup,
+    isFolder ? null : termGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
       h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Symbol'), iconGrid),
       h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Farbe'), colorRow))));
@@ -443,11 +484,12 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
     }
     if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
+    if (k === 'ssh') Object.assign(result, termValues());
     if (k !== 'web' && credValue && credValue !== 'inherit') result.cred = credValue;
     if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred'].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred();
     try { await onSave(result, ownLogin ? pw.value : '', forget.checked && ownLogin); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
@@ -456,7 +498,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
 
 // ---------- Import / Export ----------
 async function importConfig() {
-  const f = await dlg.open({multiple: false, filters: [{name: 'Verbindungsmanager (.vmexport, .json)', extensions: ['vmexport', 'json']}]});
+  const f = await dlg.open({multiple: false, filters: [{name: 'C-Connect (.vmexport, .json)', extensions: ['vmexport', 'json']}]});
   if (!f) return;
   let password = null;
   for (;;) {
@@ -502,7 +544,7 @@ async function exportConfig() {
     }}]}));
   if (!ok) return;
   const stamp = new Date().toISOString().slice(0, 10);
-  const f = await dlg.save({defaultPath: `verbindungsmanager-${stamp}.vmexport`, filters: [{name: 'Verbindungsmanager', extensions: ['vmexport']}]});
+  const f = await dlg.save({defaultPath: `c-connect-${stamp}.vmexport`, filters: [{name: 'C-Connect', extensions: ['vmexport']}]});
   if (!f) return;
   try { await withUnlock(() => invoke('export_config', {path: f, data: S.data, includeSecrets: ok.secrets, password: ok.secrets ? ok.password : null})); toast('Exportiert: ' + f); }
   catch (e) { alertBox('Export fehlgeschlagen', String(e)); }
@@ -527,5 +569,5 @@ function shortcutsDialog() {
 }
 function aboutDialog() {
   openModal({title: 'Über', alert: true, body: h('div', {}, h('img', {src: tileUrl('server', accentColor()), style: {width: '64px'}}),
-    h('h2', {}, 'Verbindungsmanager'), h('p', {}, `Version ${S.version} · Rust + Tauri\nSSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten.\nLäuft unter Linux, Windows und macOS.`))});
+    h('h2', {}, 'C-Connect'), h('p', {}, `Version ${S.version} · Rust + Tauri\nSSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten.\nLäuft unter Linux, Windows und macOS.`))});
 }
