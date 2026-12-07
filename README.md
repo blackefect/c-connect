@@ -130,9 +130,14 @@ cargo test                # Unit-Tests (u. a. Kompatibilität zur Python-Version
 Für RDP/VNC im Tab zusätzlich das Hilfsprogramm bauen: `cd remote && cargo build`
 (das Hauptprogramm findet es im Entwicklungsbetrieb unter `remote/target/`).
 
-Installationspakete: `packaging/build-linux.sh` (deb, rpm, AppImage, Arch, Flatpak) und
-`packaging/build-windows.sh` (NSIS-Installer, unter Linux per Docker gebaut). Beide bauen
-`vm-remote` mit und legen es ins Paket.
+Installationspakete: `packaging/build-linux.sh` (deb, rpm, AppImage, Arch, Flatpak),
+`packaging/build-windows.sh` (NSIS-Installer, unter Linux per Docker gebaut) und
+`packaging/build-macos.sh` (universelle `.dmg` für Apple Silicon und Intel, nur auf einem Mac,
+ad-hoc signiert). Alle bauen `vm-remote` mit und legen es ins Paket.
+
+Hochladen ins GitLab-Release: `packaging/upload-release.sh <Version> [Dateien]` – ohne
+Dateiangabe alle Pakete dieser Version aus `dist/`. Token in `GITLAB_TOKEN` oder
+`~/.config/gitlab-token`.
 
 ### Signatur unter Windows
 
