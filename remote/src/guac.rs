@@ -68,7 +68,8 @@ impl InParser {
                 }
                 "mouse" => Some(Input::Mouse { x: num(1) as i32, y: num(2) as i32, mask: num(3) as u32 }),
                 "key" => Some(Input::Key { keysym: num(1) as u32, down: num(2) != 0 }),
-                "size" => Some(Input::Size { w: num(1).clamp(200, 8192) as u16, h: num(2).clamp(200, 8192) as u16 }),
+                // Breite gerade (MS-RDPEDISP), sonst passt der Server sie an und es käme zu wiederholten Größenänderungen
+                "size" => Some(Input::Size { w: (num(1).clamp(200, 8192) as u16) & !1, h: num(2).clamp(200, 8192) as u16 }),
                 "clipboard" => {
                     if el.get(2).is_some_and(|m| m.starts_with("text/")) {
                         self.clip.insert(el[1].clone(), String::new());

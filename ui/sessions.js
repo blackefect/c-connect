@@ -442,21 +442,24 @@ class GuacTab extends Tab {
     this.statusWrap.style.display = 'none'; this.box.style.display = '';
     clear(this.screen); this.gmsg.style.display = ''; this.gmsg.textContent = 'Verbinde …';
     this.setLoading(true); this.setOffline(false); this.failed = false;
+    const gen = this.gen = (this.gen || 0) + 1;   // Meldungen einer älteren Sitzung ignorieren
     const ch = new Channel();
     ch.onmessage = ev => {
+      if (gen !== this.gen) return;
       // vm-remote lauscht auf einem lokalen WebSocket – Bilddaten laufen direkt dorthin
-      if (ev.type === 'socket') this.attach(ev.url);
+      if (ev.type === 'socket') this.attach(ev.url, gen);
       else if (ev.type === 'closed') this.fail(ev.reason, false);
       else if (ev.type === 'error') this.fail(ev.message);
     };
-    const w = Math.max(320, this.box.clientWidth), hgt = Math.max(240, this.box.clientHeight);
+    const [w, hgt] = this.wantSize();
+    this.dpr = this.isRdp() ? (window.devicePixelRatio || 1) : 1;
     withUnlock(() => invoke('guac_open', {tab: this.id, conn: effConn(this.conn), password: this.password || null, width: w, height: hgt,
       dpi: Math.round(96 * (window.devicePixelRatio || 1)), events: freshChannel(ch)})).catch(e => this.fail(String(e)));
     this.box.focus();
   }
-  attach(url) {
+  attach(url, gen) {
     const G = Guacamole;
-    if (this.failed) return;
+    if (this.failed || gen !== this.gen) return;
     const [base, query] = url.split('?');
     const tunnel = this.tunnel = new G.WebSocketTunnel(base);
     tunnel.receiveTimeout = 20000;
@@ -467,7 +470,7 @@ class GuacTab extends Tab {
     this.screen.append(el);
     display.onresize = () => this.scale();
     client.onstatechange = s => { if (s === 3) { this.gmsg.style.display = 'none'; this.setLoading(false); } };
-    client.onerror = st => this.fail((st && (st.message || st.code)) || 'Unbekannter Fehler');
+    client.onerror = st => { if (gen === this.gen) this.fail((st && (st.message || st.code)) || 'Unbekannter Fehler'); };
     client.onclipboard = (stream, mimetype) => {
       if (!/^text\//.test(mimetype)) return;
       const r = new G.StringReader(stream); let d = '';
@@ -487,6 +490,7 @@ class GuacTab extends Tab {
     // eigene Anweisungen von vm-remote abfangen (der Client hat oninstruction gerade gesetzt)
     const orig = tunnel.oninstruction;
     tunnel.oninstruction = (op, args) => {
+      if (gen !== this.gen) return;
       if (op === 'x-cursor') return this.setCursor(args);
       if (op === 'x-closed') return this.fail(args[0] || 'Die Verbindung wurde beendet.', false);
       if (op === 'error') return this.fail(args[0] || 'Unbekannter Fehler');
@@ -499,15 +503,41 @@ class GuacTab extends Tab {
     const el = this.display && this.display.getElement(); if (!el) return;
     el.style.cursor = mode === 'hidden' ? 'none' : mode === 'image' ? `url(data:image/png;base64,${png}) ${hx} ${hy}, default` : 'default';
   }
+  isRdp() { return this.conn.type === 'rdp'; }
+  // Gewünschte Desktopgröße. RDP: in echten Bildschirmpixeln (Retina/HiDPI: Tab-Größe × Pixeldichte,
+  // der Server skaliert seine Oberfläche dazu passend) – so ist das Bild scharf und füllt den Tab genau.
+  // Breite gerade (Vorgabe des RDP-Protokolls). VNC: der Server bestimmt die Größe, wie bisher.
+  wantSize() {
+    const r = this.isRdp() ? (window.devicePixelRatio || 1) : 1;
+    let w = Math.round(Math.max(320, this.box.clientWidth) * r), hgt = Math.round(Math.max(240, this.box.clientHeight) * r);
+    w = Math.min(8192, w - (w % 2)); hgt = Math.min(8192, hgt);
+    return [w, hgt];
+  }
   scale() {
     const d = this.display; if (!d) return;
-    const dw = d.getWidth(), dh = d.getHeight();
-    if (dw && dh) d.scale(Math.min(this.box.clientWidth / dw, this.box.clientHeight / dh, 1));
+    const dw = d.getWidth(), dh = d.getHeight(), bw = this.box.clientWidth, bh = this.box.clientHeight;
+    if (!dw || !dh || !bw || !bh) return;
+    // RDP: immer ganz einpassen (auch vergrößern, falls der Server die Größe nicht ändern kann);
+    // VNC: höchstens 1:1 in Bildschirmpixeln
+    const fit = Math.min(bw / dw, bh / dh);
+    d.scale(this.isRdp() ? fit : Math.min(fit, 1));
   }
   onResize() {
     this.scale();
     clearTimeout(this.rt);
-    this.rt = setTimeout(() => { if (this.client && this.box.clientWidth) this.client.sendSize(this.box.clientWidth, this.box.clientHeight); }, 250);
+    this.rt = setTimeout(() => {
+      if (!this.client || !this.box.clientWidth) return;
+      // Pixeldichte geändert (Fenster auf anderen Bildschirm gezogen): neu verbinden für die passende Skalierung
+      if (this.isRdp() && this.dpr && (window.devicePixelRatio || 1) !== this.dpr && !this.failed) { this.reconnect(); return; }
+      const [w, hgt] = this.wantSize();
+      this.client.sendSize(w, hgt);
+    }, 250);
+  }
+  reconnect() {
+    try { this.client && this.client.disconnect(); } catch {}
+    invoke('guac_close', {tab: this.id});
+    this.client = null; this.display = null;
+    this.start();
   }
   async pushClipboard() {
     try {
@@ -540,6 +570,14 @@ class GuacTab extends Tab {
   deactivate() { if (App.immersiveTab === this) App.leaveImmersive(); }
   close() { try { this.client && this.client.disconnect(); } catch {} invoke('guac_close', {tab: this.id}); }
 }
+
+// Pixeldichte ändert sich (Fenster auf anderen Bildschirm gezogen) – RDP-Tabs anpassen
+(function watchDpr() {
+  matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => {
+    for (const t of Tabs.list) if (t.kind === 'guac' && t.client) t.onResize();
+    watchDpr();
+  }, {once: true});
+})();
 
 // ---------- Externe Programme / TeamViewer ----------
 class ExtTab extends Tab {
@@ -605,10 +643,15 @@ class WebTab extends Tab {
   }
   rect() {
     const r = this.host.getBoundingClientRect();
-    // bei automatisch ausgeblendeter Seitenleiste links einen Streifen frei lassen,
-    // sonst erreicht die Maus den Rand-Auslöser nicht (die Webseite liegt darüber)
-    const gap = S.settings.autohide && r.left < 12 ? 12 - r.left : 0;
-    return [r.left + gap, r.top, Math.max(1, r.width - gap), r.height];
+    // Die Webseite ist eine eigene, native Ansicht und liegt immer über der Oberfläche.
+    // Bei automatisch ausgeblendeter Seitenleiste links einen Streifen frei lassen (sonst erreicht
+    // die Maus den Rand-Auslöser nicht); ist die Seitenleiste ausgeklappt, rückt die Seite neben sie.
+    let left = r.left;
+    if (S.settings.autohide && !document.body.classList.contains('immersive')) {
+      const open = document.body.classList.contains('side-open');
+      left = Math.max(left, open ? 8 + $('#sidebar').offsetWidth + 8 : 12);
+    }
+    return [left, r.top, Math.max(1, r.right - left), r.height];
   }
   active() { return Tabs.active === this; }
   async activate() {
@@ -617,7 +660,9 @@ class WebTab extends Tab {
   }
   async open() {
     this.setLoading(true);
-    try { await withUnlock(() => invoke('web_open', {tab: this.id, url: this.url, rect: this.rect(), conn: effConn(this.conn)})); this.setOffline(false); }
+    const wc = webCredOf(this.conn);
+    const fill = wc ? {cred: wc.id, user: wc.user || ''} : null;
+    try { await withUnlock(() => invoke('web_open', {tab: this.id, url: this.url, rect: this.rect(), conn: this.conn, fill})); this.setOffline(false); }
     catch (e) { this.opened = false; this.showStatus('Die Seite konnte nicht geöffnet werden:\n' + e, [{label: 'Erneut versuchen', kind: 'suggested', action: () => { this.hideStatus(); this.activate(); }}]); }
     this.setLoading(false);
     this.syncVisible();
@@ -626,6 +671,24 @@ class WebTab extends Tab {
   syncVisible() { if (this.opened) invoke('web_show', {tab: this.id, visible: this.active() && !this.statusShown && !overlayCount}); }
   deactivate() { if (this.opened) invoke('web_show', {tab: this.id, visible: false}); }
   close() { invoke('web_close', {tab: this.id}); }
+  // Zugang aus dem Tresor in die gerade angezeigte Seite eintragen
+  fillMenu(anchor) {
+    if (!this.opened || this.statusShown) { toast('Die Seite ist noch nicht geöffnet.'); return; }
+    const auto = webCredOf(this.conn);
+    const creds = [...credentials()].sort((a, b) => (b === auto) - (a === auto) || a.name.localeCompare(b.name));
+    popupMenu(anchor, [
+      ...creds.map(c => ({label: `${c.name}${c.user ? ' · ' + c.user : ''}${c === auto ? ' (automatisch)' : ''}`, icon: 'key', action: () => this.fill(c)})),
+      creds.length ? '-' : null,
+      {label: 'Neuen Zugang anlegen …', icon: 'plus', action: async () => { const c = await credentialDialog(null); if (c) this.fill(c); }},
+      {label: 'Passworttresor öffnen', icon: 'lock', action: () => openVaultManager()},
+    ]);
+  }
+  async fill(c) {
+    try {
+      await withUnlock(() => invoke('web_fill', {tab: this.id, cred: c.id, user: c.user || ''}));
+      toast(`Zugang „${c.name}“ eingetragen`);
+    } catch (e) { toast('Ausfüllen fehlgeschlagen: ' + e); }
+  }
   showStatus(text, buttons, title, icon) {
     this.statusShown = true; this.host.style.display = 'none'; this.statusWrap.style.display = 'flex';
     clear(this.statusWrap).append(statusPage({icon: icon || connIconUrl(this.conn), title: title || this.conn.name, text, buttons}));
@@ -653,6 +716,9 @@ class WebTab extends Tab {
   }
 }
 overlayHooks.push(open => { const t = Tabs.active; if (t && t.kind === 'web') t.syncVisible(); });
+// Seitenleiste ein-/ausgeklappt, Vollbild usw.: Webseite sofort neu platzieren
+new MutationObserver(() => { const t = Tabs.active; if (t && t.kind === 'web') t.sendBounds(); })
+  .observe(document.body, {attributes: true, attributeFilter: ['class']});
 listen('web-tls', e => { const t = Tabs.byId(e.payload.tab); if (t) t.onTls(e.payload); });
 listen('web-popup', e => {
   const parent = Tabs.byId(e.payload.tab);

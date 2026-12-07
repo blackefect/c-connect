@@ -90,7 +90,7 @@ const OwnPw = {
   has(conn) { return !effectiveCred(conn) && this.ids.has(conn.id); },
   refreshSoon() { clearTimeout(this.t); this.t = setTimeout(() => this.refresh(), 300); },
   async refresh() {
-    const ids = connections().filter(c => c.id && !effectiveCred(c)).map(c => c.id);
+    const ids = connections().filter(c => c.id && c.type !== 'web' && !effectiveCred(c)).map(c => c.id);
     let have;
     try { have = await invoke('secrets_present', {ids}); } catch { return; }
     if (!have) return;
@@ -103,6 +103,7 @@ const OwnPw = {
 };
 // Anmeldung einer Verbindung in einem Satz (für die Übersicht)
 function loginSummary(n) {
+  if (n.type === 'web') { const w = webCredOf(n); return w ? `Füllt Zugang „${w.name}“ aus dem Tresor automatisch aus` : ''; }
   const e = effectiveCred(n);
   if (e) return `Anmeldung über Zugang „${e.cred.name}“` + (e.from ? ` (geerbt von Ordner „${e.from.name}“)` : '');
   if (OwnPw.has(n)) return 'Eigenes Passwort in dieser Verbindung gespeichert';
@@ -135,6 +136,7 @@ const Tabs = {
     App.relayout();
     $('#title').textContent = tab === this.overview ? 'Verbindungsmanager' : tab.title;
     $('#subtitle').textContent = tab === this.overview ? '' : tab.subtitle();
+    $('#webfill-btn').classList.toggle('hidden', tab.kind !== 'web');
     tab.activate();
   },
   close(tab) {
@@ -425,6 +427,8 @@ async function init() {
   $('#menu-btn').onclick = () => App.menu();
   $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
   $('#vault-btn').onclick = () => openVaultManager();
+  $('#webfill-btn').append(ico('key'));
+  $('#webfill-btn').onclick = () => { const t = Tabs.active; if (t && t.kind === 'web') t.fillMenu($('#webfill-btn')); };
   $('#immersive-exit').onclick = () => App.leaveImmersive();
   document.addEventListener('mousemove', e => {
     if (document.body.classList.contains('immersive')) $('#immersive-bar').classList.toggle('show', e.clientY < 8 || $('#immersive-bar').matches(':hover'));
@@ -435,6 +439,14 @@ async function init() {
       } else if (e.clientX <= $('#sidebar').getBoundingClientRect().right) clearTimeout(App.hideT);
     }
   });
+  // Über einer Webseite (eigene native Ansicht) kommen keine Mausbewegungen an –
+  // daher auch beim Verlassen der Seitenleiste nach rechts einklappen
+  $('#sidebar').addEventListener('mouseleave', e => {
+    if (!S.settings.autohide || !document.body.classList.contains('side-open') || overlayCount || App.dragging) return;
+    if (e.clientX <= 12) return;
+    clearTimeout(App.hideT); App.hideT = setTimeout(() => App.hideSidebar(), 300);
+  });
+  $('#sidebar').addEventListener('mouseenter', () => clearTimeout(App.hideT));
   // Seitenleiste in der Breite ziehen; Doppelklick = Standardbreite
   const grip = $('#grip');
   grip.addEventListener('mousedown', e => {

@@ -337,7 +337,8 @@ function credFromFolders(folders) {
 }
 function inheritedCred(node, parent) { return credFromFolders(parent ? (parent === S.data ? [] : [parent, ...ancestors(parent)]) : ancestors(node)); }
 function effectiveCred(conn) {
-  if (!conn || conn.type === 'folder' || conn.cred === 'own') return null;
+  // Web-Oberflächen erben keine Zugänge; sie füllen nur einen ausdrücklich gewählten aus (webCredOf)
+  if (!conn || conn.type === 'folder' || conn.type === 'web' || conn.cred === 'own') return null;
   if (conn.cred && conn.cred !== 'inherit') { const c = credById(conn.cred); return c ? {cred: c, from: null} : null; }
   return inheritedCred(conn);
 }
@@ -351,6 +352,13 @@ function effConn(conn) {
   if (e.cred.domain) out.domain = e.cred.domain;
   if (e.cred.hasKey && ['ssh', 'sftp'].includes(conn.type)) out.keyMode = 'embedded';
   return out;
+}
+// Web-Oberfläche: Zugang aus dem Tresor, der beim Laden automatisch ausgefüllt wird
+// (Feld webCred; ältere Einträge mit direkt gewähltem Zugang in cred werden übernommen)
+function webCredOf(conn) {
+  const cur = (conn && conn.id && findNode(conn.id) || {}).node || conn;
+  if (!cur || cur.type !== 'web') return null;
+  return credById(cur.webCred) || (cur.webCred ? null : credById(cur.cred));
 }
 function secretId(conn) { const e = effConn(conn); return e.credRef ? 'cred:' + e.credRef : conn.id; }
 function credUsers(id) {   // Ordner und Verbindungen, die diesen Zugang direkt gewählt haben

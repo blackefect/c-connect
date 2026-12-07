@@ -25,7 +25,7 @@ Funktionsumfang und Bedienung: README.md.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` …).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.5.3`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
@@ -44,11 +44,26 @@ Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptp
 `vm-remote` im Debug-Build unter `remote/target/`).
 
 ## macOS – Stand und offene Punkte
-Die macOS-Version wurde bisher **nie gebaut oder gestartet**; der Code hat aber macOS-Zweige
-(Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund über `keyring` mit
-`apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP).
+macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund über `keyring` mit
+`apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP.
 
-Erste Sitzung auf dem Mac:
+Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket:
+- Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
+  baut; **keine macOS-spezifischen Code-Änderungen nötig**.
+- `CI=true packaging/build-macos.sh universal` erzeugt `dist/Verbindungsmanager_<Ver>_universal.dmg`
+  (~16 MB); beide Programme x86_64+arm64, `vm-remote` in `Contents/MacOS`, Ad-hoc-Signatur gültig.
+  `rustup target add x86_64-apple-darwin` erledigt das Skript selbst.
+- App startet aus dem Bundle; `~/Library/Application Support/…` wird erst beim ersten Speichern
+  angelegt. Funktionsprüfung (Schritt 4) steht noch aus.
+- Auf dem Mac ist keine Git-Identität eingerichtet; Commits bisher mit
+  `git -c user.name=j -c user.email=git@git.local commit …` (wie die Commits vom Linux-Rechner).
+- Web-Oberflächen sind native Kind-Webansichten und liegen immer über der HTML-Oberfläche:
+  Alles, was darüber erscheinen soll (ausgeklappte Seitenleiste, Menüs), muss die Webansicht
+  verkleinern oder ausblenden (`WebTab.rect()`, `overlayHooks`).
+- RDP fordert die Desktopgröße in echten Pixeln an (Tab × devicePixelRatio, Windows-Skalierung
+  = dpi/96) und passt das Bild per `display.scale()` ein; Breite muss gerade sein.
+
+Ablauf auf dem Mac:
 1. Voraussetzungen: `xcode-select --install`, Rust über rustup,
    `cargo install tauri-cli --version "^2" --locked`. SSH-Schlüssel für das GitLab und Token in
    `~/.config/gitlab-token` richtet der Nutzer ein.
@@ -59,9 +74,9 @@ Erste Sitzung auf dem Mac:
    und wieder lesen, Tresor, Sync-Datei. Log von vm-remote: `~/.cache/verbindungsmanager/vm-remote.log`
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
-5. Hochladen: `packaging/upload-release.sh 2.4.0 dist/Verbindungsmanager_2.4.0_universal.dmg`.
-   Die Release-Beschreibung von v2.4.0 sagt noch „macOS-Pakete … nicht enthalten“ – dann
-   anpassen (GitLab-API `PUT /projects/1/releases/v2.4.0`, Feld `description`) und eine
+5. Hochladen: `packaging/upload-release.sh <Version> dist/Verbindungsmanager_<Version>_universal.dmg`
+   (aktuell 2.5.3). Steht in der Release-Beschreibung noch „macOS-Pakete … nicht enthalten“,
+   anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`, Feld `description`) und eine
    Installationszeile für macOS ergänzen.
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 

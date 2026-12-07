@@ -27,14 +27,26 @@ Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Un
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
 Zum Ansehen unter Linux: `VM_LOOK=windows verbindungsmanager`.
 
+## Web-Oberflächen
+
+Management-Oberflächen (Proxmox, Router, NAS …) öffnen sich als eigene Webansicht im Tab.
+Anmeldedaten kommen ausschließlich aus dem **Passworttresor** (Zugänge), nicht aus der Verbindung:
+
+* Im geöffneten Tab trägt das Schlüsselsymbol oben rechts einen beliebigen Zugang ins
+  Anmeldeformular ein (auch bei zweistufiger Anmeldung: erst Benutzer, dann Passwort).
+* Im Verbindungsdialog lässt sich ein Zugang für *Beim Öffnen automatisch ausfüllen* wählen
+  (Feld `webCred`). Automatisch ausgefüllt wird nur auf der eingestellten Adresse, nie auf fremden Seiten.
+* Zugänge von Ordnern werden für Web-Oberflächen nicht vererbt.
+
 ## RDP und VNC im Tab
 
 RDP und VNC laufen ohne guacd, Docker oder sonstige Dienste: Der Installer bringt das kleine
 Hilfsprogramm `vm-remote` mit (neben dem Hauptprogramm, z. B. `/usr/bin/vm-remote` bzw. im
 Programmordner unter Windows). Es wird je Tab gestartet und beendet sich mit dem Tab.
 
-* **RDP** über IronRDP: TLS und NLA (CredSSP/NTLM), Auflösung passt sich der Tab-Größe an,
-  Mauszeiger des Servers, Zwischenablage (Text) in beide Richtungen. Ohne hinterlegtes
+* **RDP** über IronRDP: TLS und NLA (CredSSP/NTLM), Auflösung passt sich der Tab-Größe an
+  (auf Retina-/HiDPI-Bildschirmen in echten Pixeln mit passender Windows-Skalierung, z. B. 200 %;
+  das Bild wird immer ganz in den Tab eingepasst), Mauszeiger des Servers, Zwischenablage (Text) in beide Richtungen. Ohne hinterlegtes
   Passwort erscheint der Anmeldebildschirm des Servers (sofern er ohne NLA erlaubt ist).
 * **VNC** über vnc-rs: VNC-Passwort, Tight/ZRLE/CopyRect, Zeiger und Zwischenablage.
 * Text wird als Unicode übertragen und kommt damit unabhängig vom Tastaturlayout an;

@@ -90,7 +90,7 @@ fn main() {
         user: s("user"),
         domain: s("domain"),
         password: s("password"),
-        width: n("width", 1280).clamp(200, 8192) as u16,
+        width: (n("width", 1280).clamp(200, 8192) as u16) & !1,
         height: n("height", 800).clamp(200, 8192) as u16,
         dpi: n("dpi", 96) as u32,
         keyboard: s("keyboard"),

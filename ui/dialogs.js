@@ -224,6 +224,25 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     const c = credById(credValue); return c ? {cred: c, from: null} : null;
   }
 
+  // --- Web-Oberfläche: Anmeldung nur über Zugänge aus dem Tresor ---
+  let webCredValue = d.webCred || (d.cred && credById(d.cred) ? d.cred : '');
+  const webSel = h('select');
+  function fillWebSel() {
+    clear(webSel).append(h('option', {value: ''}, 'Nicht automatisch ausfüllen'),
+      ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}`)));
+    if (webCredValue && !credById(webCredValue)) webSel.append(h('option', {value: webCredValue}, '(gelöschter Zugang)'));
+    webSel.append(h('option', {value: '__new'}, 'Neuen Zugang anlegen …'));
+    webSel.value = webCredValue;
+  }
+  webSel.addEventListener('change', async () => {
+    if (webSel.value === '__new') { const c = await credentialDialog(null); if (c) webCredValue = c.id; fillWebSel(); }
+    else webCredValue = webSel.value;
+  });
+  fillWebSel();
+  const webGroup = group('Anmeldung auf der Seite',
+    'Zugangsdaten kommen aus dem Passworttresor. Im geöffneten Tab füllt das Schlüsselsymbol oben rechts einen beliebigen Zugang ins Anmeldeformular ein.',
+    row('Beim Öffnen automatisch ausfüllen', 'Nur auf dieser Adresse, nie auf fremden Seiten', webSel));
+
   // --- Dateibereich (SFTP) neben dem SSH-Terminal, je Verbindung ---
   const sftpSel = selectEl([['', 'Wie in den Einstellungen'], ['on', 'Immer öffnen'], ['off', 'Nie öffnen']], d.sftpPanel || '', () => {});
   const sftpGroup = h('div', {class: 'group'}, h('h3', {}, 'Dateien (SFTP)'),
@@ -344,6 +363,8 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     credDesc.classList.toggle('hidden', useCred);
     userRow.querySelector('.t').textContent = k === 'vnc' ? 'Benutzer (meist leer)' : web ? 'Benutzer (wird beim Anmelden eingetragen, optional)' : 'Benutzer';
     domainRow.classList.toggle('hidden', k !== 'rdp' || (useCred && !!cc.cred.domain));
+    loginGroup.classList.toggle('hidden', web);
+    webGroup.classList.toggle('hidden', !web);
     keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k) || (useCred && !!cc.cred.hasKey));
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
     const m = keyMode.value;
@@ -362,13 +383,16 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     renderLook();
   }
 
+  const loginGroup = isFolder ? null
+    : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, row('Zugangsdaten', null, credSel), credInfo, userRow, domainRow, pwRow, forgetRow));
   const body = h('div', {},
     group(null, null, row('Name', null, name), isFolder ? null : row('Protokoll', null, typeSel)),
     isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Verbindung'), h('div', {class: 'rows'}, hostRow, portRow)),
     isFolder ? group('Zugangsdaten für enthaltene Verbindungen',
         'Verbindungen in diesem Ordner und in Unterordnern, die „Vom Ordner erben“ eingestellt haben, melden sich mit diesem Zugang an. Unterordner können die Vererbung unterbrechen.',
         row('Zugang', null, credSel))
-      : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, row('Zugangsdaten', null, credSel), credInfo, userRow, domainRow, pwRow, forgetRow)),
+      : loginGroup,
+    isFolder ? null : webGroup,
     isFolder ? null : keysGroup,
     isFolder ? null : sftpGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
@@ -409,7 +433,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     }
     host.classList.toggle('error', !hv);
     if (!hv) return false;
-    const result = {type: k, id: d.id, name: nm || hv, host: hv, port: p, user: k === 'teamviewer' ? '' : user.value.trim()};
+    const result = {type: k, id: d.id, name: nm || hv, host: hv, port: p, user: ['teamviewer', 'web'].includes(k) ? '' : user.value.trim()};
     if (icon) result.icon = icon;
     if (color) result.color = color;
     if (k === 'rdp' && domain.value.trim()) result.domain = domain.value.trim();
@@ -419,11 +443,13 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
     }
     if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
-    if (credValue && credValue !== 'inherit') result.cred = credValue;
+    if (k !== 'web' && credValue && credValue !== 'inherit') result.cred = credValue;
+    if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred'].includes(key)) result[key] = v;
-    try { await onSave(result, currentCred() ? '' : pw.value, forget.checked && !currentCred()); }
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred'].includes(key)) result[key] = v;
+    const ownLogin = k !== 'web' && !currentCred();
+    try { await onSave(result, ownLogin ? pw.value : '', forget.checked && ownLogin); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
   }}]});
 }

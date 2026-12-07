@@ -717,11 +717,14 @@ fn ext_stop(state: State<'_, AppState>, tab: String) {
 
 #[tauri::command]
 async fn web_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, url: String,
-                  rect: (f64, f64, f64, f64), conn: Value) -> R<()> {
-    let password = state.secrets.get(&ssh::secret_base(&conn)).await?;
+                  rect: (f64, f64, f64, f64), conn: Value, fill: Option<Value>) -> R<()> {
+    // automatisch ausfüllen nur mit einem ausdrücklich gewählten Zugang aus dem Tresor
+    let (user, password) = match fill.as_ref().map(|f| (str_of(f, "cred"), str_of(f, "user"))) {
+        Some((id, user)) if !id.is_empty() => (user.to_string(), state.secrets.get(&format!("cred:{id}")).await?),
+        _ => (String::new(), None),
+    };
     let pinned = conn.get("tlsCert").and_then(|v| v.as_str()).map(|s| s.to_string());
     let r = web::Rect { x: rect.0, y: rect.1, w: rect.2, h: rect.3 };
-    let user = str_of(&conn, "user").to_string();
     let app2 = app.clone();
     // Webansichten müssen im GTK-/UI-Thread entstehen
     let (tx, rx) = oneshot::channel();
@@ -760,6 +763,15 @@ fn web_reload(app: tauri::AppHandle, tab: String) {
     if let Some(wv) = app.get_webview(&web::label(&tab)) {
         let _ = wv.reload();
     }
+}
+
+#[tauri::command]
+async fn web_fill(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, cred: String, user: String) -> R<()> {
+    let password = state.secrets.get(&format!("cred:{cred}")).await?.unwrap_or_default();
+    if user.is_empty() && password.is_empty() {
+        return Err("Der Zugang enthält weder Benutzer noch Passwort.".into());
+    }
+    web::fill(&app, &tab, &user, &password)
 }
 
 #[tauri::command]
@@ -889,7 +901,7 @@ fn main() {
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
-            web_reload, web_trust
+            web_reload, web_trust, web_fill
         ])
         .build(tauri::generate_context!())
         .expect("Verbindungsmanager konnte nicht starten")

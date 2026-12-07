@@ -82,6 +82,13 @@ impl ironrdp_tokio::NetworkClient for Kdc {
     }
 }
 
+/// Skalierung der Windows-Oberfläche in Prozent passend zur Pixeldichte des Bildschirms
+/// (Retina: 200 %). Die Desktopgröße kommt in echten Pixeln, so bleibt die Oberfläche gleich groß
+/// wie auf einem normalen Bildschirm, nur schärfer. Erlaubt sind 100–500 % (MS-RDPBCGR).
+fn scale_factor(p: &Params) -> u32 {
+    (p.dpi * 100 / 96).clamp(100, 500)
+}
+
 fn config(p: &Params, width: u16, height: u16) -> anyhow::Result<connector::Config> {
     let codecs = client_codecs_capabilities(&[]).map_err(|e| anyhow!(e))?;
     let (user, domain) = match p.user.split_once('\\') {
@@ -90,7 +97,7 @@ fn config(p: &Params, width: u16, height: u16) -> anyhow::Result<connector::Conf
     };
     Ok(connector::Config {
         desktop_size: DesktopSize { width, height },
-        desktop_scale_factor: if p.dpi > 96 { (p.dpi * 100 / 96).clamp(100, 500) } else { 0 },
+        desktop_scale_factor: if p.dpi > 96 { scale_factor(p) } else { 0 },
         enable_tls: true,
         // ohne Passwort keine NLA: dann zeigt der Server seinen Anmeldebildschirm
         enable_credssp: !p.password.is_empty(),
@@ -326,7 +333,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
                 // Fenstergröße nachführen, sobald der Kanal dafür bereit ist
                 if let Some((w, h)) = want_size {
                     if (w, h) == (size.width, size.height) { want_size = None; }
-                    else if let Some(f) = stage.encode_resize(w as u32, h as u32, Some(if p.dpi > 96 { p.dpi * 100 / 96 } else { 100 }), None) {
+                    else if let Some(f) = stage.encode_resize(w as u32, h as u32, Some(scale_factor(&p)), None) {
                         writer.write_all(&f.map_err(|e| anyhow!("{e}"))?).await?;
                         want_size = None;
                     }

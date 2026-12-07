@@ -7,8 +7,11 @@ use serde_json::json;
 use tauri::{Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 use url::Url;
 
-pub const AUTOFILL_JS: &str = r#"
-(function (user, pass) {
+// force: auch schon ausgefüllte Felder überschreiben (Ausfüllen von Hand); bei zweistufigen
+// Anmeldungen (erst Benutzer, dann Passwort) wird der Benutzer sofort und das Passwort eingetragen,
+// sobald das Feld erscheint.
+const AUTOFILL_JS: &str = r#"
+(function (user, pass, force) {
   function visible(el) { return el && el.offsetParent !== null && !el.disabled && !el.readOnly; }
   function setVal(el, v) {
     var desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
@@ -16,31 +19,45 @@ pub const AUTOFILL_JS: &str = r#"
     el.dispatchEvent(new Event('input', {bubbles: true}));
     el.dispatchEvent(new Event('change', {bubbles: true}));
   }
+  var userDone = false;
   function fill() {
     var pw = Array.from(document.querySelectorAll('input[type=password]')).filter(visible)[0];
-    if (!pw) return false;
-    if (user) {
+    if (user && !userDone) {
       var inputs = Array.from(document.querySelectorAll(
         'input[type=text],input[type=email],input:not([type])')).filter(visible);
       var named = inputs.filter(function (i) {
-        return /user|login|name|mail|account|benutzer/i.test(
+        return /user|login|name|mail|account|benutzer|anmeld/i.test(
           (i.name || '') + (i.id || '') + (i.autocomplete || '') + (i.placeholder || ''));
       });
-      var before = inputs.filter(function (i) {
+      var before = pw ? inputs.filter(function (i) {
         return i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING;
-      });
-      var u = named[0] || before[before.length - 1];
-      if (u && !u.value) setVal(u, user);
+      }) : [];
+      var u = named[0] || before[before.length - 1] || (force && !pw && inputs.length === 1 ? inputs[0] : null);
+      if (u) { if (force || !u.value) setVal(u, user); userDone = true; }
     }
-    if (pass && !pw.value) setVal(pw, pass);
+    if (!pw) return false;
+    if (pass && (force || !pw.value)) setVal(pw, pass);
+    if (force) pw.focus();
     return true;
   }
   if (fill()) return;
   var obs = new MutationObserver(function () { if (fill()) obs.disconnect(); });
   obs.observe(document.documentElement, {childList: true, subtree: true});
   setTimeout(function () { obs.disconnect(); }, 15000);
-})(__USER__, __PASS__);
+})(__USER__, __PASS__, __FORCE__);
 "#;
+
+pub fn autofill_js(user: &str, pass: &str, force: bool) -> String {
+    AUTOFILL_JS.replace("__USER__", &serde_json::to_string(user).unwrap())
+        .replace("__PASS__", &serde_json::to_string(pass).unwrap())
+        .replace("__FORCE__", if force { "true" } else { "false" })
+}
+
+/// Zugang in die gerade angezeigte Seite eintragen (vom Nutzer ausgelöst).
+pub fn fill(app: &tauri::AppHandle, tab: &str, user: &str, pass: &str) -> Result<(), String> {
+    let wv = app.get_webview(&label(tab)).ok_or("Webansicht nicht gefunden")?;
+    wv.eval(autofill_js(user, pass, true)).map_err(|e| e.to_string())
+}
 
 #[derive(Serialize, Clone)]
 pub struct Rect {
@@ -98,9 +115,7 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
         .on_page_load(move |wv, payload| {
             if payload.event() != tauri::webview::PageLoadEvent::Finished { return; }
             if !same_host(payload.url(), &fill_target) || (creds.0.is_empty() && creds.1.is_empty()) { return; }
-            let js = AUTOFILL_JS.replace("__USER__", &serde_json::to_string(&creds.0).unwrap())
-                .replace("__PASS__", &serde_json::to_string(&creds.1).unwrap());
-            let _ = wv.eval(js);
+            let _ = wv.eval(autofill_js(&creds.0, &creds.1, false));
         })
         .on_download(move |_wv, ev| {
             match ev {
