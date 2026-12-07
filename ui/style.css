@@ -129,9 +129,10 @@ button.suggested:active { background: color-mix(in srgb, var(--accent) 85%, #000
 button.destructive { background: var(--danger); color: #fff; }
 button.big { padding: 6px 22px; min-width: 100px; border-radius: 999px; }
 button.on { color: var(--warn) !important; }
-input[type=text], input[type=password], input[type=number], input:not([type]), select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=search], input:not([type]), select, textarea {
   background: var(--field); border: 0; box-shadow: inset 0 0 0 1px var(--border); border-radius: var(--r-s); padding: 5px 10px;
   width: 100%; min-height: 28px; }
+input[type=search] { -webkit-appearance: none; appearance: none; }
 input:focus, select:focus, textarea:focus { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; }
 button:focus { outline: none; }
 button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; }
@@ -401,36 +402,38 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
   box-shadow: inset 0 0 0 1px currentColor; }
 
 /* ======================================================================
-   Windows-Optik (Fluent / Windows 11) – nur mit :root.look-windows.
-   Farben eigener Themes (Inline-Variablen) haben weiterhin Vorrang.
+   Windows-Optik – angelehnt an das Standard-Design von WinUI 3 / Windows 11
+   (Farb-, Maß- und Eckenwerte aus den Fluent-Design-Tokens). Nur mit :root.look-windows.
+   Einfarbige Flächen statt Effekten: Fensterfläche (Mica-Ersatzfarbe), darauf der Inhalt
+   als Ebene mit runder Ecke oben links, Karten, Flyouts. Eigene Themes (Inline-Variablen)
+   haben weiterhin Vorrang.
    ====================================================================== */
 :root.look-windows {
-  --fg: #1b1b1b; --side: #f3f3f3; --accent: #005fb8; --accent-fg: #ffffff;
-  --border: rgba(0,0,0,.0803); --dim: rgba(0,0,0,.6); --hover: rgba(0,0,0,.037); --sel: rgba(0,0,0,.06);
+  --side: #f3f3f3;                     /* Fensterfläche (Mica-Ersatzfarbe) */
+  --bg: #f9f9f9;                       /* Inhaltsebene */
+  --card: #ffffff;                     /* Karten, Schaltflächen */
+  --fg: #1b1b1b; --dim: rgba(0,0,0,.61);
+  --accent: #005fb8; --accent-fg: #ffffff;
+  --border: rgba(0,0,0,.0803); --stroke: rgba(0,0,0,.0578);
+  --hover: rgba(0,0,0,.037); --press: rgba(0,0,0,.024); --sel: rgba(0,0,0,.037);
+  --flyout: #f9f9f9; --flyout-stroke: rgba(0,0,0,.0578); --flyout-shadow: 0 8px 16px rgba(0,0,0,.14);
   --danger: #c42b1c; --field: #ffffff;
   --shadow: 0 0 0 1px rgba(0,0,0,.0578), 0 1px 0 rgba(0,0,0,.1);
   --r-s: 4px; --r: 4px; --r-l: 8px; --r-xl: 8px; --toolbar-h: 48px;
   --ease: cubic-bezier(0,0,0,1);
-  /* Mica (Fensterfläche), Ebene (Inhalt), Karten, Acrylic (Menüs) */
-  --bg: #f9f9f9; --card: #ffffff;
-  --mica: linear-gradient(140deg, color-mix(in srgb, var(--accent) 5%, var(--side)) 0%, var(--side) 45%, color-mix(in srgb, #f3d9c9 18%, var(--side)) 100%);
-  --layer-stroke: rgba(0,0,0,.0578); --card-stroke: rgba(0,0,0,.0578);
-  --acrylic: rgba(252,252,252,.86); --flyout-stroke: rgba(0,0,0,.0578);
 }
 :root.look-windows.dark {
-  --fg: #ffffff; --side: #202020; --accent: #60cdff; --accent-fg: #000000;
-  --border: rgba(255,255,255,.0837); --dim: rgba(255,255,255,.62); --hover: rgba(255,255,255,.06); --sel: rgba(255,255,255,.08);
+  --side: #202020; --bg: #272727; --card: #2d2d2d;
+  --fg: #ffffff; --dim: rgba(255,255,255,.77);
+  --accent: #60cdff; --accent-fg: #000000;
+  --border: rgba(255,255,255,.0837); --stroke: rgba(0,0,0,.1);
+  --hover: rgba(255,255,255,.0605); --press: rgba(255,255,255,.0419); --sel: rgba(255,255,255,.0605);
+  --flyout: #2c2c2c; --flyout-stroke: rgba(0,0,0,.2); --flyout-shadow: 0 8px 16px rgba(0,0,0,.26);
   --field: rgba(255,255,255,.06);
   --shadow: 0 0 0 1px rgba(255,255,255,.07), 0 1px 0 rgba(0,0,0,.25);
-  --bg: #282828; --card: #2f2f2f;
-  --mica: linear-gradient(140deg, color-mix(in srgb, var(--accent) 6%, var(--side)) 0%, var(--side) 45%, color-mix(in srgb, #3a2b40 30%, var(--side)) 100%);
-  --layer-stroke: rgba(0,0,0,.25); --card-stroke: rgba(0,0,0,.18);
-  --acrylic: rgba(44,44,44,.88); --flyout-stroke: rgba(0,0,0,.35);
 }
 :root.look-windows body { font: 14px/1.43 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: auto; }
 :root.look-windows .mono { font-family: "Cascadia Mono", Consolas, "Courier New", monospace; }
-:root.look-windows .tab .tx { box-shadow: none; background: transparent; min-height: 0; padding: 3px; }
-:root.look-windows .tab .tx:hover { background: var(--hover); }
 
 /* Schaltflächen */
 :root.look-windows button { border-radius: 4px; min-height: 32px; padding: 4px 12px; background: var(--card);
@@ -445,7 +448,8 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows button.destructive { background: var(--danger); color: #fff; }
 :root.look-windows button.big { border-radius: 4px; min-width: 120px; }
 :root.look-windows button.icon, :root.look-windows button.flat { box-shadow: none; background: transparent; min-height: 0; border-radius: 4px; }
-:root.look-windows button.icon:hover { background: var(--hover); }
+:root.look-windows button.icon:hover, :root.look-windows button.flat:hover { background: var(--hover); }
+:root.look-windows button.icon:active, :root.look-windows button.flat:active { background: var(--press); }
 :root.look-windows button:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
 /* Eingabefelder: Unterstrich, beim Fokus in Akzentfarbe */
@@ -457,17 +461,18 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows.dark input[type=search], :root.look-windows.dark input:not([type]), :root.look-windows.dark select, :root.look-windows.dark textarea {
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), inset 0 -1px 0 rgba(255,255,255,.5442); }
 :root.look-windows input:focus, :root.look-windows select:focus, :root.look-windows textarea:focus {
-  outline: none; background: var(--bg); box-shadow: inset 0 0 0 1px rgba(0,0,0,.0578), inset 0 -2px 0 var(--accent) !important; }
+  outline: none; background: var(--card); box-shadow: inset 0 0 0 1px rgba(0,0,0,.0578), inset 0 -2px 0 var(--accent) !important; }
+:root.look-windows.dark input:focus, :root.look-windows.dark select:focus, :root.look-windows.dark textarea:focus { background: #1f1f1f; }
 :root.look-windows input.error { box-shadow: inset 0 0 0 1px rgba(0,0,0,.0578), inset 0 -2px 0 var(--danger) !important; }
 
-/* Umschalter (Toggle Switch) */
+/* Umschalter (ToggleSwitch) */
 :root.look-windows .switch { width: 40px; height: 20px; }
 :root.look-windows .switch span { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 60%, transparent); }
 :root.look-windows .switch span::after { width: 12px; height: 12px; left: 4px; top: 4px; background: color-mix(in srgb, var(--fg) 75%, transparent); box-shadow: none; }
 :root.look-windows .switch input:checked + span { background: var(--accent); box-shadow: none; }
 :root.look-windows .switch input:checked + span::after { background: var(--accent-fg); transform: translateX(20px); }
 
-/* Fensterknöpfe wie unter Windows: rechteckig, oben rechts, Schließen rot */
+/* Fensterknöpfe: rechteckig, oben rechts, Schließen rot */
 :root.look-windows #wc { gap: 0; padding: 0; margin: 0 -10px 0 6px; align-self: flex-start; }
 :root.look-windows #wc button { width: 46px; height: 32px; border-radius: 0; background: transparent; box-shadow: none; }
 :root.look-windows #wc button:hover { background: var(--hover); }
@@ -475,69 +480,63 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows #wc .wc-close:hover { background: #c42b1c; color: #fff; }
 :root.look-windows #wc .wc-close:active { background: #c84031; color: #fff; }
 :root.look-windows #wc svg.i { width: 14px; height: 14px; stroke-width: 1.1; stroke-linecap: square; stroke-linejoin: miter; }
-:root.look-windows body.blurred #wc button { opacity: .45; }
+:root.look-windows body.blurred #wc button, :root.look-windows body.blurred #title-box { opacity: .5; }
 
-/* Mica: ein durchgehender, leicht getönter Fensterhintergrund (Seitenleiste, Kopf- und Tableiste);
-   der Inhalt liegt darauf als eigene Ebene mit runder Ecke oben links – wie Einstellungen/Explorer. */
-:root.look-windows #app { background: var(--mica); }
-:root.look-windows #sidebar, :root.look-windows #main, :root.look-windows #header, :root.look-windows #tabbar { background: transparent; }
+/* Fensterfläche und Inhaltsebene: Seitenleiste, Kopf- und Tableiste einfarbig in der Fensterfarbe,
+   der Inhalt als hellere Ebene mit Rand und runder Ecke oben links (wie Einstellungen/Explorer) */
 :root.look-windows #sidebar { border-right: 0; }
-:root.look-windows #header { border-bottom: 0; }
-:root.look-windows #content { background: var(--bg); border-top-left-radius: 8px;
-  box-shadow: inset 1px 1px 0 var(--layer-stroke); }
-:root.look-windows body.immersive #content { border-radius: 0; box-shadow: none; }
+:root.look-windows #main { background: var(--side); }
+:root.look-windows #header { background: var(--side); border-bottom: 0; }
+:root.look-windows #title { font-weight: 600; font-size: 14px; }
+:root.look-windows #subtitle { font-size: 12px; }
+:root.look-windows #content { background: var(--bg); border-top: 1px solid var(--stroke); border-left: 1px solid var(--stroke);
+  border-top-left-radius: 8px; }
+:root.look-windows body.side-hidden #content, :root.look-windows body.autohide #content { border-left: 0; border-top-left-radius: 0; }
+:root.look-windows body.immersive #content { border: 0; border-radius: 0; }
 :root.look-windows #side-foot { border-top: 0; height: 44px; padding: 0 8px; }
 :root.look-windows #side-foot button.icon, :root.look-windows #side-head button.icon { padding: 6px 8px; }
 
-/* Titel wie in der Windows-Titelleiste: App-Symbol und Name klein oben links */
-:root.look-windows #side-head { padding: 0 8px 0 14px; height: 48px; gap: 10px; }
-:root.look-windows .win-app { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; white-space: nowrap; }
-:root.look-windows .win-app img { width: 16px; height: 16px; flex: none; }
-:root.look-windows body.blurred .win-app, :root.look-windows body.blurred #title { opacity: .55; }
-:root.look-windows #title { font-weight: 600; font-size: 14px; }
-:root.look-windows #subtitle { font-size: 12px; }
-
-/* Baum wie die Navigationsleiste (NavigationView): Akzentstrich, Ordner im Explorer-Gelb */
-:root.look-windows .section-label { font-size: 12px; font-weight: 600; padding: 6px 20px 6px; color: var(--fg); opacity: .8; }
+/* Verbindungsbaum wie die Navigationsleiste (NavigationView): 36 px Zeilen, dezente Auswahl,
+   Akzentstrich links */
+:root.look-windows .section-label { font-size: 12px; font-weight: 600; padding: 4px 18px 6px; }
 :root.look-windows #tree { padding: 0 6px 8px; }
 :root.look-windows .node { border-radius: 4px; height: 36px; position: relative; gap: 10px; padding: 0 10px 0 6px; margin: 2px 0; }
 :root.look-windows .node:hover:not(.sel) { background: var(--hover); }
-:root.look-windows .node:active:not(.sel) { background: color-mix(in srgb, var(--fg) 2.5%, transparent); color: var(--dim); }
+:root.look-windows .node:active { background: var(--press); }
 :root.look-windows .node.sel, :root.look-windows #tree:focus-within .node.sel { background: var(--sel); color: var(--fg); }
-:root.look-windows .node.sel:hover { background: color-mix(in srgb, var(--sel) 70%, var(--hover)); }
 :root.look-windows #tree:focus-within .node.sel .tw { color: var(--dim); }
+:root.look-windows #tree:focus-within .node.sel .ni.fm { background-color: var(--c); }
 :root.look-windows .node.sel::before { content: ""; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px;
-  width: 3px; border-radius: 2px; background: var(--accent); animation: win-pill .25s var(--ease); }
-@keyframes win-pill { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-:root.look-windows .node img.ni { width: 20px; height: 20px; }
+  width: 3px; border-radius: 2px; background: var(--accent); }
 :root.look-windows .children { padding-left: 18px; }
 
-/* Tabs wie im Windows-Terminal: aktiver Tab geht nahtlos in die Inhaltsebene über,
+/* Tabs wie TabView: auf der Fensterfläche, der aktive Tab in der Farbe der Inhaltsebene,
    Trennstriche zwischen inaktiven Tabs, Schließen-Kreuz rechts */
-:root.look-windows #tabbar { padding: 8px 8px 0; gap: 0; height: 42px; border-bottom: 0; position: relative; }
-:root.look-windows #tabbar:not(.single) + #content { border-top-left-radius: 0; }
-:root.look-windows .tab { border-radius: 8px 8px 0 0; padding: 0 34px 0 14px; justify-content: flex-start; min-width: 140px; max-width: 240px; color: var(--fg); }
-:root.look-windows .tab:not(.active) .tt { opacity: .78; }
-:root.look-windows .tab:hover:not(.active) { background: var(--hover); }
-:root.look-windows .tab.active { background: var(--bg); box-shadow: inset 1px 1px 0 var(--layer-stroke), inset -1px 0 0 var(--layer-stroke); z-index: 1; }
-:root.look-windows .tab:not(.active):not(:hover) + .tab:not(.active):not(:hover)::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px;
-  width: 1px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+:root.look-windows #tabbar { background: var(--side); padding: 8px 8px 0; gap: 0; height: 40px; border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--stroke); }
+:root.look-windows #tabbar:not(.single) + #content { border-top: 0; border-top-left-radius: 0; }
+:root.look-windows .tab { border-radius: 8px 8px 0 0; padding: 0 32px 0 12px; justify-content: flex-start;
+  min-width: 100px; max-width: 240px; color: var(--fg); }
+:root.look-windows .tab.overview { min-width: 0; flex: none; padding: 0 12px; justify-content: center; }
+:root.look-windows .tab:not(.active) { color: var(--dim); }
+:root.look-windows .tab:hover:not(.active) { background: var(--hover); color: var(--fg); }
+:root.look-windows .tab.active { background: var(--bg); box-shadow: inset 1px 1px 0 var(--stroke), inset -1px 0 0 var(--stroke); }
+:root.look-windows .tab:not(.active):not(:hover) + .tab:not(.active):not(:hover)::before { content: ""; position: absolute;
+  left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--border); }
 :root.look-windows .tab .tt { font-size: 12px; }
-/* SSH: aktiver Tab in der Terminalfarbe, damit er wie im Windows-Terminal in die Konsole übergeht */
+:root.look-windows .tab .ti { width: 16px; height: 16px; }
+:root.look-windows .tab .tx { left: auto; right: 6px; box-shadow: none; background: transparent; min-height: 0; padding: 4px; border-radius: 4px; }
+:root.look-windows .tab .tx:hover { background: var(--hover); }
+:root.look-windows .tab .tx svg.i { width: 10px; height: 10px; stroke-width: 1.6; }
+/* SSH: aktiver Tab in der Terminalfarbe (wie im Windows-Terminal) */
 :root.look-windows .tab.active.kind-ssh { background: var(--term-bg); color: var(--term-fg, #fff); box-shadow: none; }
 :root.look-windows .tab.active.kind-ssh .tx:hover { background: color-mix(in srgb, var(--term-fg, #fff) 12%, transparent); }
-:root.look-windows .tab .tx { left: auto; right: 8px; border-radius: 4px; padding: 4px; }
-:root.look-windows .tab .tx svg.i { width: 10px; height: 10px; stroke-width: 1.6; }
-:root.look-windows .tab img, :root.look-windows .tab .ni { width: 16px; height: 16px; }
 
-/* Start- und Statusseiten in der Typografie von Windows 11 */
+/* Start- und Statusseiten: Typografie von Windows 11 (Title 28 px) */
 :root.look-windows .status-page h1 { font: 600 28px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
-:root.look-windows .status-page p { color: var(--dim); }
-:root.look-windows .status-page > img.big { filter: drop-shadow(0 4px 10px rgba(0,0,0,.16)); }
-:root.look-windows.dark .status-page > img.big { filter: drop-shadow(0 4px 12px rgba(0,0,0,.45)); }
 :root.look-windows .status-page pre { border-radius: 4px; }
 
-/* Dialoge: Titel links, Fußleiste abgesetzt, Knöpfe nebeneinander */
+/* Dialoge (ContentDialog): Titel links, Fußleiste abgesetzt, Knöpfe nebeneinander */
 :root.look-windows .modal { border-radius: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 32px 64px rgba(0,0,0,.19), 0 2px 21px rgba(0,0,0,.15); }
 :root.look-windows.dark .modal { box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 32px 64px rgba(0,0,0,.37), 0 2px 21px rgba(0,0,0,.37); }
 :root.look-windows .modal .mhead { padding: 20px 16px 8px 24px; }
@@ -552,44 +551,37 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows .alert .mfoot button { width: auto; }
 :root.look-windows .modal-back { background: rgba(0,0,0,.3); backdrop-filter: none; }
 
-/* Gruppen, Menüs, Hinweise */
-/* Gruppen als einzelne Karten wie in der Einstellungen-App: jede Zeile eine eigene Fläche mit 2 px Abstand */
-:root.look-windows .rows { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; display: flex; flex-direction: column; gap: 2px; }
-:root.look-windows .rows > .row { background: var(--card); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--card-stroke); min-height: 52px; padding: 10px 16px; }
-:root.look-windows .rows > .row + .row::before { display: none; }
-:root.look-windows .rows > .row.clickable:hover { background: color-mix(in srgb, var(--card) 96%, var(--fg)); }
+/* Gruppen als Karte (wie gruppierte Einstellungen) */
+:root.look-windows .rows { border-radius: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--stroke); }
+:root.look-windows .row { padding: 8px 16px; min-height: 48px; }
+:root.look-windows .row + .row::before { left: 0; right: 0; border-top-color: var(--border); }
 :root.look-windows .row .label .s { font-size: 12px; }
 :root.look-windows .group > h3 { font-size: 14px; font-weight: 600; }
 
-/* Menüs in Acrylic: halbtransparent mit Weichzeichner */
-:root.look-windows .popover { border-radius: 8px; padding: 4px; background: var(--acrylic); backdrop-filter: blur(30px) saturate(1.25);
-  box-shadow: 0 0 0 1px var(--flyout-stroke), 0 8px 16px rgba(0,0,0,.14); animation: win-fly .2s var(--ease); }
-:root.look-windows.dark .popover { box-shadow: 0 0 0 1px var(--flyout-stroke), 0 8px 16px rgba(0,0,0,.26); }
-@keyframes win-fly { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-:root.look-windows .popover .mi { border-radius: 4px; min-height: 32px; margin: 0; }
-:root.look-windows .toast { border-radius: 8px; background: var(--acrylic); backdrop-filter: blur(30px) saturate(1.25); color: var(--fg);
-  box-shadow: 0 0 0 1px var(--flyout-stroke), 0 8px 16px rgba(0,0,0,.14); }
-:root.look-windows .vm-badge, :root.look-windows kbd { border-radius: 4px; }
-:root.look-windows .modal { animation: win-dlg .25s var(--ease); }
-@keyframes win-dlg { from { opacity: 0; transform: scale(1.05); } to { opacity: 1; transform: none; } }
+/* Menüs (MenuFlyout): Hervorhebung dezent statt in Akzentfarbe */
+:root.look-windows .popover { border-radius: 8px; padding: 4px; background: var(--flyout);
+  box-shadow: 0 0 0 1px var(--flyout-stroke), var(--flyout-shadow); }
+:root.look-windows .popover .mi { border-radius: 4px; min-height: 32px; padding: 0 12px; margin: 2px 0; }
+:root.look-windows .popover .mi:hover { background: var(--hover); color: var(--fg); }
+:root.look-windows .popover .mi:active { background: var(--press); }
+:root.look-windows .popover .mi:hover .k { color: var(--dim); opacity: 1; }
+:root.look-windows .popover hr { margin: 4px -4px; }
 
-/* Schlanke Bildlaufleisten wie unter Windows 11, beim Überfahren breiter */
-:root.look-windows ::-webkit-scrollbar { width: 12px; height: 12px; }
-:root.look-windows ::-webkit-scrollbar-thumb { border-radius: 6px; border: 5px solid transparent; background-clip: padding-box;
-  background-color: color-mix(in srgb, var(--fg) 30%, transparent); }
-:root.look-windows ::-webkit-scrollbar-thumb:hover { border-width: 3px; background-color: color-mix(in srgb, var(--fg) 45%, transparent); }
+/* Hinweise wie ein Flyout statt dunkler Pille */
+:root.look-windows .toast { border-radius: 8px; background: var(--flyout); color: var(--fg); backdrop-filter: none;
+  box-shadow: 0 0 0 1px var(--flyout-stroke), var(--flyout-shadow); padding: 10px 16px; font-size: 14px; }
+:root.look-windows .vm-badge, :root.look-windows kbd { border-radius: 4px; }
+:root.look-windows ::-webkit-scrollbar-thumb { border-radius: 6px; border: 4px solid transparent; background-clip: padding-box; }
 
 .ssh-ended .card { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 :root.look-windows .ssh-ended .card { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; border-radius: 8px; }
 
-/* Windows: Reiter der Einstellungen als schlichte Auswahlleiste (SelectorBar) mit Akzentstrich */
-:root.look-windows .prefs nav { gap: 2px; padding: 0 24px 0; justify-content: flex-start; border-bottom: 1px solid var(--border); }
+/* Reiter der Einstellungen als Auswahlleiste (SelectorBar) mit Akzentstrich */
+:root.look-windows .prefs nav { gap: 2px; padding: 0 24px; justify-content: flex-start; border-bottom: 1px solid var(--border); }
 :root.look-windows .prefs nav button { flex-direction: row; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 4px 4px 0 0;
   background: transparent; box-shadow: none; position: relative; font-size: 14px; color: var(--dim); }
 :root.look-windows .prefs nav button svg.i { width: 16px; height: 16px; stroke-width: 1.6; }
 :root.look-windows .prefs nav button:hover { background: var(--hover); color: var(--fg); }
 :root.look-windows .prefs nav button.active { background: transparent; color: var(--fg); font-weight: 600; }
-:root.look-windows .prefs nav button.active::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 18px; margin-left: -9px;
-  height: 3px; border-radius: 2px; background: var(--accent); animation: win-pill-h .25s var(--ease); }
-@keyframes win-pill-h { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-:root.look-windows .prefs .page { background: var(--bg); }
+:root.look-windows .prefs nav button.active::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 16px; margin-left: -8px;
+  height: 3px; border-radius: 2px; background: var(--accent); }

@@ -99,43 +99,16 @@ function svgUrl(name, color, filled) {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ${attrs}>${body}</svg>`);
 }
-const isWinLook = () => document.documentElement.classList.contains('look-windows');
-// Hex-Farbe aufhellen (amt > 0) oder abdunkeln (amt < 0); andere Farbangaben bleiben unverändert
-function shade(color, amt) {
-  const m = /^#([0-9a-f]{6})$/i.exec(String(color).trim());
-  if (!m) return color;
-  const n = parseInt(m[1], 16), t = amt < 0 ? 0 : 255, a = Math.abs(amt);
-  const ch = s => Math.round(((n >> s) & 255) + (t - ((n >> s) & 255)) * a);
-  return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
-}
-// Farbige Kachel mit weißem Symbol (wie die Seitenleisten-Symbole unter macOS);
-// unter Windows mit leichtem Verlauf und kleinerem Radius wie die Fluent-Symbole
+// Farbige Kachel mit weißem Symbol (wie die Seitenleisten-Symbole unter macOS).
+// Windows: Symbol auf der Akzentfarbe in der Textfarbe für Akzentflächen (dunkler Modus: schwarz auf #60cdff)
 function tileUrl(name, color) {
   const body = SVG_ICONS[name] || SVG_ICONS.server;
-  const win = isWinLook();
-  const fill = win ? 'url(#g)' : color;
-  // im dunklen Modus abgedunkelt, damit das weiße Symbol auf hellen Akzentfarben (#60cdff) lesbar bleibt
-  const dark = win && document.documentElement.classList.contains('dark');
-  const [top, bottom] = dark ? [shade(color, -.22), shade(color, -.45)] : [shade(color, .18), shade(color, -.12)];
-  const defs = win ? `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/>` +
-    `<stop offset="1" stop-color="${bottom}"/></linearGradient></defs>` : '';
-  const edge = win ? `<rect x=".5" y=".5" width="23" height="23" rx="4.5" fill="none" stroke="#000" stroke-opacity=".12"/>` : '';
+  const root = document.documentElement;
+  const glyph = root.classList.contains('look-windows') && color === accentColor()
+    ? (getComputedStyle(root).getPropertyValue('--accent-fg').trim() || '#fff') : '#fff';
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${defs}<rect width="24" height="24" rx="${win ? 5 : 6.5}" fill="${fill}"/>${edge}` +
-    `<g transform="translate(4.2 4.2) scale(.65)" fill="none" stroke="#fff" stroke-width="${win ? 2.1 : 2.3}" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`);
-}
-// Gefüllter Ordner wie im Windows-Explorer (Standard: Explorer-Gelb, sonst die Ordnerfarbe)
-function winFolderUrl(color, open) {
-  const base = color || '#ffc83d';
-  const back = shade(base, -.16), front = shade(base, .12), lip = shade(base, .35);
-  const frontPath = open
-    ? '<path d="M4.6 10h17.1c.9 0 1.5.9 1.2 1.7l-2.3 6.6A2.5 2.5 0 0 1 18.2 20H4.5A2.5 2.5 0 0 1 2 17.5v-5.2A2.4 2.4 0 0 1 4.6 10z"/>'
-    : '<path d="M2 10a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v7.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5z"/>';
-  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
-    `<path fill="${back}" d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.4c.6 0 1.1.2 1.5.6L12 6.2h7.5A2.5 2.5 0 0 1 22 8.7V12H2z"/>` +
-    `<g fill="${front}">${frontPath}</g>` +
-    `<path fill="none" stroke="${lip}" stroke-opacity=".7" d="M3 ${open ? 10.6 : 8.6}h18"/></svg>`);
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6.5" fill="${color}"/>` +
+    `<g transform="translate(4.2 4.2) scale(.65)" fill="none" stroke="${glyph}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`);
 }
 function FILE_ICON() {
   const c = getComputedStyle(document.documentElement).getPropertyValue('--dim').trim() || '#888';
@@ -149,8 +122,6 @@ function nodeIcon(node, color) {
     if (url) return h('img', {class: 'ni', src: url, alt: ''});
   }
   const name = node.icon && SVG_ICONS[node.icon] ? node.icon : node.type;
-  if (node.type === 'folder' && name === 'folder' && isWinLook())
-    return h('img', {class: 'ni', src: winFolderUrl(node.color, S.expanded && S.expanded.has(nodeKey(node))), alt: ''});
   // Ordner als Maske: die Farbe kommt aus CSS, so bleibt das Symbol auf der Akzent-Auswahl sichtbar
   if (node.type === 'folder')
     return h('span', {class: 'ni fm', style: {'--m': `url("${svgUrl(name, '#000')}")`, '--c': color}});
