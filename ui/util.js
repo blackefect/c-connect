@@ -17,6 +17,67 @@ function freshChannel(ch) { const c = new Channel(); c.onmessage = ch.onmessage;
 const dlg = TAURI.dialog;
 const clip = TAURI.clipboardManager;
 
+// ---------- Zwischenablage und Links (Terminal) ----------
+async function copyText(text) {
+  if (!text) return false;
+  try { await clip.writeText(text); return true; } catch (e) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { toast('Kopieren fehlgeschlagen: ' + e); return false; }
+  }
+}
+async function pasteText() {
+  try { return (await clip.readText()) || ''; } catch { try { return await navigator.clipboard.readText(); } catch { return ''; } }
+}
+// Nur Web-Adressen öffnen (http, https), immer im Standardbrowser des Systems
+function openExternalUrl(url) {
+  let u = String(url || '').trim();
+  if (/^www\./i.test(u)) u = 'https://' + u;
+  if (!/^https?:\/\//i.test(u)) { toast('Nur Web-Adressen (http/https) werden geöffnet.'); return; }
+  TAURI.opener.openUrl(u).catch(e => toast('Link konnte nicht geöffnet werden: ' + e));
+}
+// Satzzeichen am Ende gehören meist nicht zur Adresse; schließende Klammern nur, wenn sie offen sind
+function trimUrl(u) {
+  for (;;) {
+    const c = u.slice(-1);
+    if ('.,;:!?\'"'.includes(c)) { u = u.slice(0, -1); continue; }
+    const pairs = {')': '(', ']': '[', '}': '{', '>': '<'};
+    if (pairs[c] && u.split(pairs[c]).length - 1 < u.split(c).length - 1) { u = u.slice(0, -1); continue; }
+    return u;
+  }
+}
+// Link-Erkennung für xterm.js: findet Web-Adressen auch über umbrochene Zeilen hinweg
+function termLinkProvider(term, handlers) {
+  const RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+  return {
+    provideLinks(y, callback) {
+      const buf = term.buffer.active;
+      let first = y - 1;
+      while (first > 0 && buf.getLine(first) && buf.getLine(first).isWrapped) first--;
+      let text = ''; const pos = [];
+      for (let i = first; ; i++) {
+        const line = buf.getLine(i);
+        if (!line || (i > first && !line.isWrapped)) break;
+        for (let x = 0; x < line.length; x++) {
+          const cell = line.getCell(x);
+          if (!cell || cell.getWidth() === 0) continue;
+          const ch = cell.getChars() || ' ';
+          for (const c of ch) { text += c; pos.push({x: x + 1, y: i + 1}); }
+        }
+        if (i - first > 50) break;
+      }
+      const links = [];
+      for (const m of text.matchAll(RE)) {
+        const url = trimUrl(m[0]);
+        if (url.length < 8) continue;
+        const start = pos[m.index], end = pos[m.index + url.length - 1];
+        if (!start || !end || end.y < y || start.y > y) continue;
+        links.push({range: {start, end}, text: url, decorations: {underline: true, pointerCursor: true},
+          activate: (e, t) => handlers.activate(e, t), hover: (e, t) => handlers.hover(t), leave: () => handlers.leave()});
+      }
+      callback(links.length ? links : undefined);
+    },
+  };
+}
+
 // Fehler der Oberfläche ins Programmprotokoll
 window.addEventListener('error', e => invoke('ui_log', {msg: `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`}));
 window.addEventListener('unhandledrejection', e => invoke('ui_log', {msg: 'Unbehandelt: ' + (e.reason && e.reason.stack || e.reason)}));
@@ -78,6 +139,9 @@ const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
   files: '<path d="M3 6.5h6.5l2 2H21V19H3z"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8.5 4v4.5h6.5V4M8.5 20v-6h7v6"/>',
   key: '<circle cx="8" cy="15" r="3.75"/><path d="M10.7 12.3L19 4M16 7l2.5 2.5"/>',
+  paste: '<rect x="5.5" y="5" width="13" height="15.5" rx="1.5"/><path d="M9 5V3.5h6V5M9 10.5h6M9 14h6M9 17.5h3.5"/>',
+  extlink: '<path d="M13.5 4.5h6v6M19.5 4.5l-8 8"/><path d="M17.5 13.5v5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h5"/>',
+  selectall: '<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" stroke-dasharray="2.5 2"/><path d="M8.5 9.5h7M8.5 12h7M8.5 14.5h4.5"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5v-4h-11v11h4"/>',
   appearance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
   link: '<rect x="3.5" y="4.5" width="17" height="6.5" rx="1"/><rect x="3.5" y="13" width="17" height="6.5" rx="1"/><path d="M7 7.75h.01M7 16.25h.01"/>',

@@ -53,6 +53,18 @@ Krypto-Bibliotheken festlegt, die sich nicht mit russh im Hauptprogramm vertrage
 Der SFTP-Dateibereich neben dem SSH-Terminal wird unter *Einstellungen › Verbindungen*
 als Standard ein- und ausgeschaltet; je Verbindung lässt sich im Bearbeiten-Dialog „Immer öffnen“ oder „Nie öffnen“ festlegen (Feld `sftpPanel`). Änderungen wirken sofort auch auf offene SSH-Tabs.
 
+Kopieren und Links im SSH-Terminal:
+
+* **Kopieren:** Text markieren, dann Strg+C. Ohne Markierung bleibt Strg+C der Abbruch.
+  Alternativ Strg+Umschalt+C, Strg+Einfg oder Rechtsklick › Kopieren. Unter
+  *Einstellungen › Darstellung › Terminal* lässt sich „Markierten Text sofort kopieren“
+  einschalten, wie in PuTTY.
+* **Einfügen:** Strg+Umschalt+V oder Umschalt+Einfg. Unter Windows geht auch Strg+V, wie im
+  Windows-Terminal. macOS nutzt Cmd+C und Cmd+V.
+* **Links:** Web-Adressen (`http://`, `https://`, `www.`) werden erkannt, auch über
+  Zeilenumbrüche hinweg, ebenso Links nach OSC 8. Strg+Klick (macOS: Cmd+Klick) öffnet sie im
+  Standardbrowser. Per Rechtsklick lassen sie sich auch öffnen oder kopieren.
+
 ## Passworttresor
 
 Der Schlüssel-Button in der Kopfleiste (oder **Strg+Umschalt+P**, Menü › *Passworttresor*)

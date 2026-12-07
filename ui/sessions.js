@@ -86,7 +86,9 @@ class SshTab extends Tab {
     this.kind = 'ssh'; this.running = false;
     this.termWrap = h('div', {class: 'term-wrap'});
     this.term = new Terminal({fontFamily: S.settings.terminalFontFamily || 'monospace', fontSize: S.settings.terminalFontSize || 14,
-      scrollback: S.settings.scrollback || 10000, theme: xtermTheme(), cursorBlink: true, allowTransparency: false});
+      scrollback: S.settings.scrollback || 10000, theme: xtermTheme(), cursorBlink: true, allowTransparency: false,
+      // Links per OSC 8 (z. B. von ls --hyperlink): mit Strg+Klick im Standardbrowser öffnen
+      linkHandler: {activate: (e, uri) => this.openLink(e, uri), hover: (e, uri) => this.hoverLink(uri), leave: () => this.hoverLink(null)}});
     this.fit = new FitAddon.FitAddon(); this.term.loadAddon(this.fit);
     this.files = null;
     this.split = h('div', {class: 'ssh-split'}, this.termWrap);
@@ -95,10 +97,28 @@ class SshTab extends Tab {
     this.term.open(this.termWrap);
     this.term.onData(d => this.send(d, true));
     this.term.onResize(({cols, rows}) => { if (this.running) invoke('ssh_resize', {tab: this.id, cols, rows}); });
+    // Web-Adressen im Text erkennen; Strg+Klick (macOS: Cmd+Klick) öffnet sie im Standardbrowser
+    this.term.registerLinkProvider(termLinkProvider(this.term, {
+      activate: (e, url) => this.openLink(e, url), hover: url => this.hoverLink(url), leave: () => this.hoverLink(null)}));
+    // Markieren kopiert auf Wunsch sofort (wie PuTTY); Rechtsklick öffnet ein Menü
+    this.term.onSelectionChange(() => {
+      if (S.settings.copyOnSelect && this.term.hasSelection()) copyText(this.term.getSelection());
+    });
+    this.termWrap.addEventListener('contextmenu', e => { e.preventDefault(); this.contextMenu(e.clientX, e.clientY); });
+    const win = S.platform === 'windows', mac = S.platform === 'macos';
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true;
-      if (e.ctrlKey && e.shiftKey && e.code === 'KeyC') { const s = this.term.getSelection(); if (s) clip.writeText(s); return false; }
-      if (e.ctrlKey && e.shiftKey && e.code === 'KeyV') { clip.readText().then(t => t && this.term.paste(t)); return false; }
+      const sel = this.term.hasSelection();
+      // Kopieren: Strg+Umschalt+C, Strg+Einfg – und Strg+C, solange Text markiert ist (sonst Abbruch wie gewohnt)
+      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyC') || (e.ctrlKey && !e.shiftKey && e.code === 'Insert')
+          || (sel && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyC') || (mac && e.metaKey && e.code === 'KeyC')) {
+        e.preventDefault(); this.copySelection(); return false;
+      }
+      // Einfügen: Strg+Umschalt+V, Umschalt+Einfg – unter Windows auch Strg+V (wie im Windows-Terminal)
+      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyV') || (e.shiftKey && !e.ctrlKey && e.code === 'Insert')
+          || (win && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyV') || (mac && e.metaKey && e.code === 'KeyV')) {
+        e.preventDefault(); this.pasteClipboard(); return false;
+      }
       if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR'].includes(e.code)) return false;
       if (e.ctrlKey && ['PageUp', 'PageDown', 'Comma'].includes(e.code)) return false;
       return true;
@@ -108,6 +128,33 @@ class SshTab extends Tab {
     document.addEventListener('themechange', this.onTheme);
     Broadcast.register(this);
     this.start();
+  }
+  async copySelection() {
+    const t = this.term.getSelection();
+    if (t && await copyText(t)) this.term.clearSelection();
+    this.term.focus();
+  }
+  async pasteClipboard() { const t = await pasteText(); if (t) this.term.paste(t); this.term.focus(); }
+  openLink(e, url) {
+    if (S.platform === 'macos' ? e.metaKey : e.ctrlKey) openExternalUrl(url);
+    else toast(`${S.platform === 'macos' ? 'Cmd' : 'Strg'}+Klick öffnet den Link im Browser`, 2500);
+  }
+  hoverLink(url) {
+    this.linkUnderMouse = url;
+    this.termWrap.title = url ? `${url}\n${S.platform === 'macos' ? 'Cmd' : 'Strg'}+Klick: im Browser öffnen` : '';
+  }
+  contextMenu(x, y) {
+    const link = this.linkUnderMouse, sel = this.term.hasSelection();
+    popupMenu(null, [
+      link ? {label: 'Link öffnen', icon: 'extlink', action: () => openExternalUrl(link)} : null,
+      link ? {label: 'Link kopieren', icon: 'copy', action: () => copyText(link)} : null,
+      link ? '-' : null,
+      sel ? {label: 'Kopieren', icon: 'copy', key: S.platform === 'macos' ? 'Cmd+C' : 'Strg+C', action: () => this.copySelection()} : null,
+      {label: 'Einfügen', icon: 'paste', key: S.platform === 'windows' ? 'Strg+V' : S.platform === 'macos' ? 'Cmd+V' : 'Strg+Umschalt+V', action: () => this.pasteClipboard()},
+      {label: 'Alles auswählen', icon: 'selectall', action: () => { this.term.selectAll(); this.term.focus(); }},
+      '-',
+      {label: 'Terminal leeren', icon: 'trash', action: () => { this.term.clear(); this.term.focus(); }},
+    ], {x, y});
   }
   // Dateibereich (SFTP über dieselbe Anmeldung): je Verbindung „immer“/„nie“, sonst laut Einstellungen
   wantsFiles() {

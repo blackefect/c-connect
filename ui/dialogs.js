@@ -77,7 +77,8 @@ function popupMenu(anchor, items, {x, y} = {}) {
   let closed = false;
   function close() { if (closed) return; closed = true; pop.remove(); overlayClosed(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', esc, true); }
   const outside = e => { if (!pop.contains(e.target)) close(); };
-  const esc = e => { if (e.key === 'Escape') close(); };
+  // Esc schließt nur das Menü und geht nicht weiter (sonst landet es z. B. im SSH-Terminal)
+  const esc = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', esc, true); });
   return {close, el: pop};
 }
@@ -490,7 +491,9 @@ async function exportJson() {
 function shortcutsDialog() {
   const rowsK = [['Strg+Umschalt+N', 'Neue SSH-Verbindung'], ['Strg+Umschalt+R', 'Neue RDP-Verbindung'], ['Strg+Enter', 'Verbinden'],
     ['F2', 'Bearbeiten (Seitenleiste)'], ['Entf', 'Löschen (Seitenleiste)'], ['Strg+Umschalt+W', 'Tab schließen'],
-    ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+Umschalt+C/V', 'Im Terminal kopieren/einfügen'],
+    ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+C (bei Markierung), Strg+Umschalt+C', 'Im Terminal kopieren'],
+    [S.platform === 'windows' ? 'Strg+V, Strg+Umschalt+V' : 'Strg+Umschalt+V, Umschalt+Einfg', 'Im Terminal einfügen'],
+    ['Strg+Klick auf Link', 'Link aus dem Terminal im Browser öffnen'], ['Rechtsklick im Terminal', 'Kopieren, Einfügen, Link öffnen'],
     ['Strg+Umschalt+B', 'In mehreren SSH-Tabs gleichzeitig schreiben'], ['Strg+Umschalt+P', 'Passworttresor öffnen'], ['Strg+,', 'Einstellungen'],
     ['F9', 'Seitenleiste ein/aus'], ['Strg+Alt+Enter / F11', 'Vollbild für RDP/VNC im Tab'],
     ['Linker Fensterrand', 'Leiste einblenden (bei automatischem Ausblenden)']];

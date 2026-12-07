@@ -61,7 +61,9 @@ function openPreferences(page = 'look', editTheme = null) {
       group('Terminal', 'Gilt sofort für alle offenen SSH-Tabs',
         row('Schriftart', 'Name der Schrift, z. B. „Source Code Pro“ oder „monospace“', fontFam),
         row('Schriftgröße', null, fontSize),
-        row('Verlauf (Scrollback)', 'Wie viele Zeilen man im Terminal zurückscrollen kann', scroll)));
+        row('Verlauf (Scrollback)', 'Wie viele Zeilen man im Terminal zurückscrollen kann', scroll),
+        row('Markierten Text sofort kopieren', 'Wie in PuTTY: Markieren genügt, ohne Strg+C. Kopieren geht sonst mit Strg+C (bei Markierung), Strg+Umschalt+C oder per Rechtsklick.',
+          switchEl(!!S.settings.copyOnSelect, v => setSetting('copyOnSelect', v)))));
   }
   async function deleteTheme(key) {
     const t = allThemes()[key];
