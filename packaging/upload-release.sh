@@ -83,7 +83,7 @@ print(" ".join(str(l["id"]) for l in json.load(sys.stdin) if l["name"]==t))' "$t
     --data-urlencode "name=$title" \
     --data-urlencode "url=$API/packages/generic/verbindungsmanager/$VER/$name" \
     --data-urlencode "direct_asset_path=/$name" --data-urlencode "link_type=$type" >/dev/null
-  echo "verknüpft als „$title“"
+  echo "verknüpft als „${title}“"
 done
 echo "Release: $GITLAB/root/verbindungsmanager/-/releases/$TAG"
 echo "Downloads: $GITLAB/root/verbindungsmanager/-/releases/$TAG/downloads/<Dateiname>"
