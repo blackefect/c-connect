@@ -33,7 +33,8 @@ function h(tag, attrs, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') e.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k === 'style' && typeof v === 'object')
+      for (const [sk, sv] of Object.entries(v)) sk.startsWith('--') ? e.style.setProperty(sk, sv) : (e.style[sk] = sv);
     else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
     else if (k === 'html') e.innerHTML = v;
     else if (k === 'value') e.value = v;   // Eigenschaft, nicht Attribut (wichtig für <textarea>)
@@ -150,7 +151,10 @@ function nodeIcon(node, color) {
   const name = node.icon && SVG_ICONS[node.icon] ? node.icon : node.type;
   if (node.type === 'folder' && name === 'folder' && isWinLook())
     return h('img', {class: 'ni', src: winFolderUrl(node.color, S.expanded && S.expanded.has(nodeKey(node))), alt: ''});
-  return h('img', {class: 'ni', src: node.type === 'folder' ? svgUrl(name, color) : tileUrl(name, color), alt: ''});
+  // Ordner als Maske: die Farbe kommt aus CSS, so bleibt das Symbol auf der Akzent-Auswahl sichtbar
+  if (node.type === 'folder')
+    return h('span', {class: 'ni fm', style: {'--m': `url("${svgUrl(name, '#000')}")`, '--c': color}});
+  return h('img', {class: 'ni', src: tileUrl(name, color), alt: ''});
 }
 
 // ---------- Hinweise ----------
