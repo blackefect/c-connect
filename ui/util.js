@@ -91,6 +91,22 @@ function ico(name) {
   return s;
 }
 
+// Fensterknöpfe: unter Windows die Glyphen von Windows 11 (Segoe Fluent Icons „Chrome…“),
+// 10 × 10 px mit 1-px-Linien, damit sie scharf wie die Systemknöpfe wirken
+const WIN_CAPTION = {
+  winmin: '<path d="M0 5.5h10"/>',
+  winmax: '<rect x=".5" y=".5" width="9" height="9" rx="1.5"/>',
+  winrestore: '<rect x=".5" y="2.5" width="7" height="7" rx="1.5"/><path d="M2.5 .5h5.5A1.5 1.5 0 0 1 9.5 2v5.5"/>',
+  x: '<path d="M.5 .5l9 9M9.5 .5l-9 9"/>',
+};
+function captionIcon(name) {
+  if (!document.documentElement.classList.contains('look-windows')) return ico(name);
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 10 10'); s.setAttribute('class', 'cap');
+  s.innerHTML = WIN_CAPTION[name] || '';
+  return s;
+}
+
 // ---------- Verbindungssymbole ----------
 function svgUrl(name, color, filled) {
   const body = filled ? '<circle cx="12" cy="12" r="10"/>' : (SVG_ICONS[name] || SVG_ICONS.server);

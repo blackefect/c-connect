@@ -472,15 +472,24 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows .switch input:checked + span { background: var(--accent); box-shadow: none; }
 :root.look-windows .switch input:checked + span::after { background: var(--accent-fg); transform: translateX(20px); }
 
-/* Fensterknöpfe: rechteckig, oben rechts, Schließen rot */
-:root.look-windows #wc { gap: 0; padding: 0; margin: 0 -10px 0 6px; align-self: flex-start; }
-:root.look-windows #wc button { width: 46px; height: 32px; border-radius: 0; background: transparent; box-shadow: none; }
-:root.look-windows #wc button:hover { background: var(--hover); }
-:root.look-windows #wc button:active { background: color-mix(in srgb, var(--fg) 9%, transparent); }
-:root.look-windows #wc .wc-close:hover { background: #c42b1c; color: #fff; }
-:root.look-windows #wc .wc-close:active { background: #c84031; color: #fff; }
-:root.look-windows #wc svg.i { width: 14px; height: 14px; stroke-width: 1.1; stroke-linecap: square; stroke-linejoin: miter; }
-:root.look-windows body.blurred #wc button, :root.look-windows body.blurred #title-box { opacity: .5; }
+/* Fensterknöpfe wie unter Windows 11: 46 px breit, so hoch wie die Kopfleiste, bündig oben rechts;
+   Hover dezent (SubtleFill), Schließen rot mit weißer Glyphe; im inaktiven Fenster blasser */
+:root.look-windows #wc-right { align-self: stretch; }
+:root.look-windows #wc { gap: 0; padding: 0; margin: 0 -10px 0 6px; align-self: stretch; }
+:root.look-windows #wc button { width: 46px; height: 100%; min-height: 0; padding: 0; border-radius: 0; background: transparent;
+  box-shadow: none; color: var(--fg); display: flex; align-items: center; justify-content: center;
+  transition: background-color .1s linear, color .1s linear; }
+:root.look-windows #wc svg.cap { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; flex: none; }
+:root.look-windows #wc button:hover { background: rgba(0,0,0,.0373); }
+:root.look-windows #wc button:active { background: rgba(0,0,0,.0241); color: color-mix(in srgb, var(--fg) 60%, transparent); }
+:root.look-windows.dark #wc button:hover { background: rgba(255,255,255,.0605); }
+:root.look-windows.dark #wc button:active { background: rgba(255,255,255,.0419); }
+:root.look-windows #wc button.wc-close:hover { background: #c42b1c; color: #fff; }
+:root.look-windows #wc button.wc-close:active { background: rgba(196,43,28,.9); color: rgba(255,255,255,.7); }
+:root.look-windows body.blurred #wc button { opacity: 1; color: color-mix(in srgb, var(--fg) 36%, transparent); }
+:root.look-windows body.blurred #wc button:hover { color: var(--fg); }
+:root.look-windows body.blurred #wc button.wc-close:hover { color: #fff; }
+:root.look-windows body.blurred #title-box { opacity: .5; }
 
 /* Fensterfläche und Inhaltsebene: Seitenleiste, Kopf- und Tableiste einfarbig in der Fensterfarbe,
    der Inhalt als hellere Ebene mit Rand und runder Ecke oben links (wie Einstellungen/Explorer) */

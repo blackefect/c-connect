@@ -346,7 +346,7 @@ const Win = {
     document.body.classList.toggle('mac', mac);
     if (mac) { wc.className = 'wc-native'; clear(wc); $('#wc-left').append(wc); }
     else {
-      $('.wc-min', wc).append(ico('winmin')); $('.wc-max', wc).append(ico('winmax')); $('.wc-close', wc).append(ico('x'));
+      $('.wc-min', wc).append(captionIcon('winmin')); $('.wc-max', wc).append(captionIcon('winmax')); $('.wc-close', wc).append(captionIcon('x'));
       $('.wc-close', wc).onclick = () => this.w.close();
       $('.wc-min', wc).onclick = () => this.w.minimize();
       $('.wc-max', wc).onclick = () => this.w.toggleMaximize();
@@ -365,7 +365,7 @@ const Win = {
       let m = false; try { m = await this.w.isMaximized(); } catch {}
       document.body.classList.toggle('maximized', m);
       const b = $('.wc-max', wc);
-      if (b) { clear(b).append(ico(m ? 'winrestore' : 'winmax')); b.title = m ? 'Wiederherstellen' : 'Maximieren'; }
+      if (b) { clear(b).append(captionIcon(m ? 'winrestore' : 'winmax')); b.title = m ? 'Wiederherstellen' : 'Maximieren'; }
     };
     this.w.onResized(upd); upd();
     this.w.onFocusChanged(({payload}) => document.body.classList.toggle('blurred', !payload));
