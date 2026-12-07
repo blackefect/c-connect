@@ -157,7 +157,7 @@ Für RDP/VNC im Tab zusätzlich das Hilfsprogramm bauen: `cd remote && cargo bui
 Installationspakete: `packaging/build-linux.sh` (deb, rpm, AppImage, Arch, Flatpak),
 `packaging/build-windows.sh` (NSIS-Installer, unter Linux per Docker gebaut) und
 `packaging/build-macos.sh` (universelle `.dmg` für Apple Silicon und Intel, nur auf einem Mac,
-ad-hoc signiert). Alle bauen `vm-remote` mit und legen es ins Paket.
+siehe *Signatur unter macOS*). Alle bauen `vm-remote` mit und legen es ins Paket.
 
 Hochladen ins GitLab-Release: `packaging/upload-release.sh <Version> [Dateien]` – ohne
 Dateiangabe alle Pakete dieser Version aus `dist/`. Token in `GITLAB_TOKEN` oder
@@ -180,7 +180,25 @@ certutil -addstore -f TrustedPublisher Verbindungsmanager-Codesigning.cer
 
 Ohne eingespieltes Zertifikat bleibt die Signatur gültig, gilt aber als „unbekannter
 Herausgeber“. SmartScreen kann bei aus dem Internet geladenen Dateien trotzdem warnen, bis
-die Datei Reputation hat – das verhindert nur ein gekauftes (EV-)Zertifikat.
+die Datei Reputation hat – das gilt seit 2024 auch für gekaufte (OV/EV-)Zertifikate.
+
+### Signatur unter macOS
+
+`packaging/macos/make-cert.sh` richtet einmalig die selbstsignierte Signatur ein: Es übernimmt
+ein vorhandenes Zertifikat aus `~/.config/verbindungsmanager-signing` (z. B. das für Windows)
+oder erzeugt ein neues und legt dort einen eigenen Schlüsselbund an (`macos-signing.keychain-db`).
+`build-macos.sh` signiert dann App und `vm-remote` damit (Herausgeber „Verbindungsmanager“,
+Hardened Runtime), auch ohne Bildschirmsitzung. Ohne Zertifikat wird ad-hoc signiert, mit
+`VM_MAC_SIGN_ID` eine andere Identität (z. B. Apple „Developer ID“ samt Notarisierung).
+
+Die selbstsignierte Signatur bleibt über Updates gleich: Der Schlüsselbund merkt sich „Immer
+erlauben“, statt nach jedem Update erneut zu fragen. Gatekeeper warnt beim ersten Start
+trotzdem, das verhindert nur ein Apple-Zertifikat mit Notarisierung. Einmalig Rechtsklick ›
+Öffnen (bzw. *Systemeinstellungen › Datenschutz & Sicherheit › Trotzdem öffnen*) oder:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app
+```
 
 ## Unterschiede je Betriebssystem
 

@@ -594,3 +594,20 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 :root.look-windows .prefs nav button.active { background: transparent; color: var(--fg); font-weight: 600; }
 :root.look-windows .prefs nav button.active::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 16px; margin-left: -8px;
   height: 3px; border-radius: 2px; background: var(--accent); }
+
+/* Startbildschirm mit Logo */
+#splash { position: absolute; inset: 0; z-index: 350; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 14px; background: var(--bg); color: var(--fg); transition: opacity .35s var(--ease);
+  -webkit-user-select: none; user-select: none; cursor: default; }
+@media (prefers-color-scheme: dark) { #splash:not(.themed) { background: #1e1e1e; color: #e9e9eb; } }
+#splash .logo { width: 112px; height: 112px; filter: drop-shadow(0 10px 24px rgba(53,132,228,.35));
+  animation: splash-in .55s var(--ease) both; }
+#splash .l1, #splash .l2, #splash .d1, #splash .d2 { animation: splash-fade .45s var(--ease) both; }
+#splash .l1 { animation-delay: .18s; } #splash .d1 { animation-delay: .3s; }
+#splash .l2 { animation-delay: .26s; } #splash .d2 { animation-delay: .38s; }
+#splash .name { font-size: 20px; font-weight: 600; letter-spacing: -.01em; animation: splash-fade .5s .25s var(--ease) both; }
+#splash .ver { font-size: 12px; opacity: .55; min-height: 1em; animation: splash-fade .5s .35s var(--ease) both; }
+#splash.out { opacity: 0; pointer-events: none; }
+@keyframes splash-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
+@keyframes splash-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #splash *, #splash { animation: none !important; transition: none !important; } }

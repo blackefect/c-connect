@@ -6,10 +6,14 @@
 # Voraussetzungen: Xcode Command Line Tools (xcode-select --install), Rust (https://rustup.rs),
 # Tauri-CLI (cargo install tauri-cli --version "^2" --locked).
 #
-# Signatur: ohne Apple-Entwicklerkonto ad-hoc („-“). Die App ist dann nicht notarisiert;
-# beim ersten Start Rechtsklick › Öffnen oder:  xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app
-# Mit Entwicklerkonto: VM_MAC_SIGN_ID="Developer ID Application: …" setzen (Notarisierung über
-# die Tauri-Variablen APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID).
+# Signatur (in dieser Reihenfolge):
+#   1. VM_MAC_SIGN_ID gesetzt (z. B. "Developer ID Application: …"): diese Identität; Notarisierung
+#      über die Tauri-Variablen APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID bzw. APPLE_API_KEY …
+#   2. Selbstsigniertes Zertifikat aus packaging/macos/make-cert.sh (dasselbe wie für Windows):
+#      gleichbleibender Herausgeber, der Schlüsselbund merkt sich Freigaben über Updates hinweg.
+#   3. Sonst ad-hoc („-“).
+# Ohne Apple-Notarisierung warnt Gatekeeper beim ersten Start; dann Rechtsklick › Öffnen oder:
+#   xattr -dr com.apple.quarantine /Applications/Verbindungsmanager.app
 # Läuft das Skript ohne Bildschirmsitzung (SSH), CI=true setzen: dann überspringt Tauri die
 # Finder-Gestaltung der .dmg, die dort sonst hängen bleibt.
 # Hinweis: bewusst nur Bash-3.2-Mittel (Standard-Bash von macOS).
@@ -44,7 +48,21 @@ if [[ "$ARCH" == universal ]]; then
     binaries/vm-remote-aarch64-apple-darwin binaries/vm-remote-x86_64-apple-darwin
 fi
 
-SIGN_ID="${VM_MAC_SIGN_ID:--}"
+SIGN_ID="${VM_MAC_SIGN_ID:-}"
+SIGN_DIR="${VM_SIGN_DIR:-$HOME/.config/verbindungsmanager-signing}"
+SIGN_KC="$SIGN_DIR/macos-signing.keychain-db"
+if [[ -z "$SIGN_ID" && -e "$SIGN_KC" ]]; then
+  # eigenen Schlüsselbund entsperren und für die Dauer des Builds in die Suchliste aufnehmen
+  # (Tauri ruft codesign ohne --keychain auf); danach die alte Liste wiederherstellen
+  security unlock-keychain -p "$(cat "$SIGN_DIR/macos-keychain.pass")" "$SIGN_KC"
+  OLD_KCS=$(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//')
+  restore_kcs() { local IFS=$'\n'; security list-keychains -d user -s $OLD_KCS; }
+  trap restore_kcs EXIT
+  IFS=$'\n'; security list-keychains -d user -s $OLD_KCS "$SIGN_KC"; unset IFS
+  SIGN_ID=$(openssl x509 -in "$SIGN_DIR/codesign.crt" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+  echo "Signiere mit dem selbstsignierten Zertifikat ($SIGN_ID)"
+fi
+SIGN_ID="${SIGN_ID:--}"
 CONFIG=$(printf '{"bundle":{"externalBin":["binaries/vm-remote"],"macOS":{"signingIdentity":"%s"}}}' "$SIGN_ID")
 rm -rf "target/$TARGET/release/bundle/dmg" "target/$TARGET/release/bundle/macos"
 cargo tauri build --target "$TARGET" --bundles app,dmg --config "$CONFIG"
@@ -57,6 +75,7 @@ cp -v "$DMG" "$OUT"
 # Kurzprüfung: Architekturen, Signatur, Modul im Bundle
 echo "--- Prüfung"
 for f in "$APP/Contents/MacOS/"*; do printf '%s: ' "$(basename "$f")"; lipo -archs "$f"; done
-codesign --verify --deep --strict "$APP" && echo "Signatur: in Ordnung ($SIGN_ID)"
+AUTH=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)
+codesign --verify --deep --strict "$APP" && echo "Signatur: in Ordnung (${AUTH:-ad-hoc})"
 [[ -x "$APP/Contents/MacOS/vm-remote" ]] || { echo "FEHLER: vm-remote fehlt im Bundle" >&2; exit 1; }
 ls -lh "$OUT"

@@ -413,6 +413,8 @@ async function init() {
   }
   for (const n of S.iconNames) S.icons[n] = await invoke('icon_url', {name: n});
   applyTheme();
+  $('#splash').classList.add('themed');
+  if (S.version) $('#splash-ver').textContent = 'Version ' + S.version;
 
   document.documentElement.classList.toggle('rounded', S.rounded);
   Win.init();
@@ -465,5 +467,14 @@ async function init() {
   App.applyLayout();
   renderTree(); updateOverview(); updateVaultButton(); Broadcast.refresh();
   document.addEventListener('themechange', () => { renderTree(); Tabs.renderBar(); updateOverview(); });
+  hideSplash();
+}
+// Startbildschirm: mindestens kurz zeigen (Logo-Animation), dann ausblenden und entfernen
+function hideSplash() {
+  const sp = $('#splash'); if (!sp) return;
+  setTimeout(() => {
+    sp.classList.add('out');
+    setTimeout(() => sp.remove(), 400);
+  }, Math.max(0, 1200 - performance.now()));
 }
 init().catch(e => { document.body.innerHTML = `<pre style="padding:20px">Start fehlgeschlagen:\n${e}</pre>`; });

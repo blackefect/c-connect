@@ -499,9 +499,41 @@ class GuacTab extends Tab {
     client.connect(query);
     this.box.focus();
   }
-  setCursor([mode, hx, hy, png]) {
-    const el = this.display && this.display.getElement(); if (!el) return;
-    el.style.cursor = mode === 'hidden' ? 'none' : mode === 'image' ? `url(data:image/png;base64,${png}) ${hx} ${hy}, default` : 'default';
+  setCursor(args) { this.cursorArgs = args; this.cursorScale = null; this.applyCursor(); }
+  // Zeigerbild des Servers im selben Maßstab wie das Bild anzeigen. Der Server liefert es in
+  // Desktop-Pixeln (auf Retina/HiDPI doppelt so groß), CSS-Zeiger gelten aber in CSS-Punkten –
+  // daher umrechnen und auf HiDPI-Bildschirmen in voller Auflösung (image-set … 2x) ausgeben.
+  applyCursor() {
+    const el = this.display && this.display.getElement(), a = this.cursorArgs;
+    if (!el || !a) return;
+    const [mode, hx, hy, png] = a;
+    if (mode !== 'image') { el.style.cursor = mode === 'hidden' ? 'none' : 'default'; return; }
+    const s = this.display.getScale() || 1, dpr = window.devicePixelRatio || 1;
+    if (this.cursorScale === s * dpr) return;
+    this.cursorScale = s * dpr;
+    const img = new Image(), args = a;
+    img.onload = () => {
+      if (this.cursorArgs !== args) return;   // inzwischen ein neuer Zeiger
+      const cw = Math.max(1, Math.round(img.width * s)), ch = Math.max(1, Math.round(img.height * s));
+      const x = Math.min(cw - 1, Math.round(+hx * s)), y = Math.min(ch - 1, Math.round(+hy * s));
+      const bitmap = f => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(cw * f)); c.height = Math.max(1, Math.round(ch * f));
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      };
+      if (dpr !== 1) {
+        const url = bitmap(dpr);
+        for (const fn of ['image-set', '-webkit-image-set']) {
+          el.style.cursor = '';
+          el.style.cursor = `${fn}(url(${url}) ${dpr}x) ${x} ${y}, default`;
+          if (el.style.cursor) return;
+        }
+      }
+      el.style.cursor = `url(${bitmap(1)}) ${x} ${y}, default`;   // ohne image-set: in CSS-Größe
+    };
+    img.src = 'data:image/png;base64,' + png;
   }
   isRdp() { return this.conn.type === 'rdp'; }
   // Gewünschte Desktopgröße. RDP: in echten Bildschirmpixeln (Retina/HiDPI: Tab-Größe × Pixeldichte,
@@ -521,6 +553,7 @@ class GuacTab extends Tab {
     // VNC: höchstens 1:1 in Bildschirmpixeln
     const fit = Math.min(bw / dw, bh / dh);
     d.scale(this.isRdp() ? fit : Math.min(fit, 1));
+    this.applyCursor();   // Zeiger im neuen Maßstab
   }
   onResize() {
     this.scale();

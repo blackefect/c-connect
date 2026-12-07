@@ -46,6 +46,19 @@
     <button class="wc-max" title="Maximieren"></button>
     <button class="wc-close" title="Schließen"></button>
   </div>
+  <!-- Startbildschirm: sofort sichtbar, blendet nach dem Laden aus (app.js › hideSplash) -->
+  <div id="splash" aria-hidden="true">
+    <svg class="logo" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+      <rect x="16" y="16" width="480" height="480" rx="110" fill="#3584e4"/>
+      <g fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+        <rect class="l1" x="110" y="120" width="292" height="110" rx="22"/>
+        <rect class="l2" x="110" y="282" width="292" height="110" rx="22"/>
+      </g>
+      <g fill="#fff"><circle class="d1" cx="170" cy="175" r="18"/><circle class="d2" cx="170" cy="337" r="18"/></g>
+    </svg>
+    <div class="name">Verbindungsmanager</div>
+    <div class="ver" id="splash-ver"></div>
+  </div>
   <div id="resize">
     <div data-d="North"></div><div data-d="South"></div><div data-d="West"></div><div data-d="East"></div>
     <div data-d="NorthWest"></div><div data-d="NorthEast"></div><div data-d="SouthWest"></div><div data-d="SouthEast"></div>
