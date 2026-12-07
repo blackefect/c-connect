@@ -152,7 +152,7 @@ const Tabs = {
     bar.classList.toggle('single', this.list.length === 1);
     for (const t of this.list) {
       const ov = t === this.overview;
-      const el = h('div', {class: `tab${t === this.active ? ' active' : ''}${ov ? ' overview' : ''}${t.offline ? ' offline' : ''}${t.loading ? ' loading' : ''}`,
+      const el = h('div', {class: `tab${t === this.active ? ' active' : ''}${ov ? ' overview' : ' kind-' + t.kind}${t.offline ? ' offline' : ''}${t.loading ? ' loading' : ''}`,
         title: ov ? 'Übersicht' : `${t.title}\n${t.subtitle()}`, onclick: () => this.activate(t),
         onauxclick: e => { if (e.button === 1) this.close(t); }},
         ov ? ico('home') : h('img', {class: 'ti', src: connIconUrl(t.conn)}),
@@ -176,7 +176,8 @@ function updateOverview() {
   if (['ssh', 'sftp'].includes(n.type)) btns.push({label: 'Dateien', action: () => App.openFiles(n)});
   btns.push({label: 'Bearbeiten', action: () => App.edit()});
   const login = n.type === 'folder' ? '' : loginSummary(n);
-  const page = statusPage({icon: n.type === 'folder' ? svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n)) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns});
+  const page = statusPage({icon: n.type === 'folder' ? ((!n.icon || n.icon === 'folder') && isWinLook() ? winFolderUrl(n.color, true)
+      : svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n))) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns});
   if (login) page.querySelector('.btns').before(h('div', {class: 'login-chip' + (OwnPw.has(n) ? ' own' : '')}, ico('key'), h('span', {}, login)));
   p.append(page);
 }
@@ -411,6 +412,9 @@ async function init() {
   }
   for (const n of S.iconNames) S.icons[n] = await invoke('icon_url', {name: n});
   applyTheme();
+  // Windows: App-Symbol und Name oben links wie in der Titelleiste von Windows 11
+  if (isWinLook()) $('#side-head').prepend(h('div', {class: 'win-app'},
+    h('img', {src: tileUrl('server', accentColor()), alt: ''}), h('span', {}, 'Verbindungsmanager')));
 
   document.documentElement.classList.toggle('rounded', S.rounded);
   Win.init();
