@@ -1,6 +1,6 @@
 [package]
 name = "verbindungsmanager"
-version = "2.5.1"
+version = "2.5.2"
 description = "SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 license = "MIT"
 edition = "2024"
