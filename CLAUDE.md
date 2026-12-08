@@ -5,7 +5,7 @@ ebenfalls auf Deutsch.
 
 ## Worum es geht
 C-Connect (bis 2.5 „Verbindungsmanager“) im Stil von Royal TSX: SSH-Terminal mit SFTP-Bereich, RDP und VNC im Tab,
-TeamViewer, Web-Oberflächen, Tresor oder System-Schlüsselbund, Sync-Datei. Neubau einer älteren
+TeamViewer, Web-Oberflächen, lokale Shell, Schnellverbindung, Tresor oder System-Schlüsselbund, Sync-Datei. Neubau einer älteren
 Python/GTK-Version; beide teilen die Konfiguration (`~/.config/verbindungsmanager` unter Linux).
 Funktionsumfang und Bedienung: README.md.
 
@@ -19,7 +19,8 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Aufbau
 - `src/` – Rust-Kern (Tauri-Befehle in `main.rs`; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
-  `secrets.rs` = Schlüsselbund/Tresor, `store.rs` = Konfiguration, `sync.rs`, `external.rs`, `web.rs`)
+  `secrets.rs` = Schlüsselbund/Tresor, `store.rs` = Konfiguration, `sync.rs`, `external.rs`, `web.rs`,
+  `shell.rs` = lokale Shell über portable-pty, nutzt die SSH-Ereignisse und `ssh_input/_resize/_close`)
 - `ui/` – Oberfläche in reinem HTML/JS (kein Bundler), wird **in das Programm eingebettet** –
   nach UI-Änderungen neu bauen.
 - `remote/` – Hilfsprogramm `vm-remote` (RDP über IronRDP, VNC), eigener Cargo-Workspace,
@@ -33,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.6.0`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.0`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
@@ -158,6 +159,17 @@ sich die Signatur und Nutzer werden einmal erneut nach dem Schlüsselbund-Zugrif
 `codesign` ohne `--keychain` auf). Mit echter Identität schaltet Tauri die Hardened Runtime ein;
 die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick › Öffnen starten oder
 `xattr -dr com.apple.quarantine /Applications/C-Connect.app` ausführen.
+
+## Funktionen seit 2.7.0 – Eigenheiten
+- Lokale Shell (`type: "shell"`, Felder `command`, `cwd`): `SshTab` mit `this.local`, Befehl
+  `shell_open`. Plattformzweige in `shell.rs` per `cfg!()` (nicht `#[cfg]`), damit alles auf jedem
+  System kompiliert. Unter Windows (ConPTY) endet das Lesen erst, wenn der Master freigegeben ist.
+- Schlüssel übertragen: `key_push` → `ssh::push_key` meldet sich mit `keyMode: none` an und schickt
+  `push_script()` an `sh` (nicht als Befehlszeile, damit die Login-Shell egal ist).
+- Web-Cookies: `web_close` ist async (WebView2 hängt sonst beim Lesen der Cookies);
+  `web::forget_cookies` schont Hosts anderer offener Web-Tabs, beim Start `clear_leftover_cookies`.
+- Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
+  `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 
 ## Design-Vorgaben des Nutzers
 - Look wie Royal TSX unter macOS: keine Fenster-Titelleiste, die Kopfleiste zieht das Fenster.

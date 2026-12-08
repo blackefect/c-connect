@@ -288,24 +288,42 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       row('Zeilenhöhe', null, tLine), row('Cursor', null, tCursor), row('Cursor blinkt', null, tBlink), row('Verlauf (Scrollback)', 'Zeilen', tScroll)));
   termPreview();
 
+  // --- Lokale Shell: Programm und Startordner ---
+  const shellCmd = h('input', {value: d.command || '', placeholder: S.platform === 'windows' ? 'Standard: PowerShell – z. B. cmd.exe oder wsl.exe' : 'Standard: Login-Shell – z. B. /bin/zsh, fish oder htop'});
+  const shellDir = h('input', {value: d.cwd || '', placeholder: 'Standard: Benutzerordner (~)'});
+  const shellBrowse = h('button', {onclick: async () => { const f = await dlg.open({directory: true, multiple: false}); if (f) shellDir.value = f; }}, 'Durchsuchen …');
+  const shellGroup = group('Lokale Shell',
+    S.platform === 'linux' ? 'Öffnet ein Terminal auf diesem Rechner (im Flatpak auf dem System, nicht in der Sandbox).' : 'Öffnet ein Terminal auf diesem Rechner.',
+    row('Programm', 'Leer = Standard-Shell; Argumente wie in der Shell, z. B. bash --norc', shellCmd),
+    row('Startordner', null, shellDir, shellBrowse));
+
   // --- SSH-Schlüssel ---
   const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
   const keyFile = h('input', {value: d.key || '', placeholder: '~/.ssh/id_ed25519'});
   const browse = h('button', {onclick: async () => { const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'}); if (f) keyFile.value = f; }}, 'Durchsuchen …');
   const keyFileRow = row('Schlüsseldatei', null, keyFile, browse);
+  keyFile.addEventListener('input', () => updatePushRow());
+  browse.addEventListener('click', () => setTimeout(() => updatePushRow(), 800));
   const keyStatus = row('Eingebetteter Schlüssel', 'Kein Schlüssel gespeichert');
   const keyActions = h('div', {class: 'row', style: {flexWrap: 'wrap', gap: '6px'}});
   const bwStatus = row('Bitwarden-Agent', '');
   let bwSelected = d.agentKey || '';
   const bwSel = h('select', {onchange: () => { bwSelected = bwSel.value; }});
   const bwRow = row('Schlüssel aus Bitwarden', 'Leer = alle Schlüssel des Agenten anbieten', bwSel);
+  bwSel.addEventListener('change', () => update());
+  // öffentlichen Schlüssel auf den Server bringen (wie ssh-copy-id)
+  const pushBtn = h('button', {onclick: () => pushKey()}, ico('upload'), ' Übertragen …');
+  const pushRow = row('Auf den Server übertragen', 'Trägt den öffentlichen Schlüssel in ~/.ssh/authorized_keys ein – einmalig mit Passwort anmelden', pushBtn);
+  const newKeyBtn = h('button', {onclick: () => newKeyAndPush()}, ico('key'), ' Erzeugen und übertragen …');
+  const newKeyRow = row('Neuer Schlüssel für diesen Host', 'Erzeugt einen Ed25519-Schlüssel (eingebettet) und trägt ihn auf dem Server ein', newKeyBtn);
   const keysGroup = h('div', {class: 'group'}, h('h3', {}, 'SSH-Schlüssel'), h('p', {class: 'desc', id: 'keydesc'}),
-    h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), keyFileRow, keyStatus, keyActions, bwStatus, bwRow));
+    h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), newKeyRow, keyFileRow, keyStatus, keyActions, bwStatus, bwRow, pushRow));
 
   async function refreshKey() {
     try { keyInfo = await withUnlock(() => invoke('key_info', {id: d.id})); } catch { keyInfo = {has: false}; }
     const s = keyStatus.querySelector('.s');
     s.textContent = keyInfo.has ? `${keyInfo.type || 'Schlüssel'}${keyInfo.encrypted ? ' (mit Passphrase)' : ''} · ${keyInfo.fingerprint || 'Fingerabdruck nach Eingabe der Passphrase'}` : 'Kein Schlüssel gespeichert';
+    updatePushRow();
     clear(keyActions).append(...[
       h('button', {onclick: genKey}, 'Neu erzeugen (Ed25519)'),
       h('button', {onclick: importKeyFile}, 'Aus Datei importieren …'),
@@ -315,12 +333,71 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       keyInfo.has ? h('button', {class: 'destructive', onclick: removeKey}, 'Entfernen') : null].filter(Boolean));
   }
   const label = () => name.value.trim() || host.value.trim() || 'Verbindung';
-  async function genKey() {
-    if (keyInfo.has && !await confirmBox('Schlüssel ersetzen?', 'Der vorhandene eingebettete Schlüssel wird überschrieben.', 'Ersetzen', true)) return;
+  // Kommentar des Schlüssels: nur unkritische Zeichen (er landet in authorized_keys)
+  const keyComment = () => `${(user.value.trim() || 'user').replace(/[^\w.@-]/g, '_')}@c-connect`;
+  async function genKey(offerPush = true) {
+    if (keyInfo.has && !await confirmBox('Schlüssel ersetzen?', 'Der vorhandene eingebettete Schlüssel wird überschrieben.', 'Ersetzen', true)) return null;
     try {
-      const info = await withUnlock(() => invoke('key_generate', {id: d.id, label: label(), comment: `${user.value || 'user'}@c-connect`}));
-      await refreshKey(); showPublic(info.public);
-    } catch (e) { alertBox('Fehler', String(e)); }
+      const info = await withUnlock(() => invoke('key_generate', {id: d.id, label: label(), comment: keyComment()}));
+      await refreshKey();
+      if (offerPush) showPublic(info.public);
+      return info;
+    } catch (e) { alertBox('Fehler', String(e)); return null; }
+  }
+  // Bei „Keiner“: Schlüssel erzeugen, auf eingebettet umstellen und gleich übertragen
+  async function newKeyAndPush() {
+    if (!hostForPush()) return;
+    keyMode.value = 'embedded'; update();
+    const info = await genKey(false);
+    if (info && info.public) await pushKey(info.public);
+  }
+  function hostForPush() {
+    let hv = host.value.trim(), p = +port.value || DEFAULT_PORTS[typeSel.value] || 22;
+    const m = hv.match(/^([^:\[\]]+):(\d+)$/);
+    if (m) { hv = m[1]; p = +m[2]; }
+    if (!hv) { host.classList.add('error'); host.focus(); toast('Bitte zuerst Host oder IP angeben.'); return null; }
+    return {host: hv, port: p};
+  }
+  // welcher öffentliche Schlüssel übertragen wird (je nach Anmeldeart)
+  function pushSource() {
+    const m = keyMode.value;
+    if (m === 'embedded') return keyInfo.has && keyInfo.public ? {publicKey: keyInfo.public} : null;
+    if (m === 'file') return keyFile.value.trim() ? {keyFile: keyFile.value.trim()} : null;
+    if (m === 'bitwarden') return bwSelected ? {publicKey: bwSelected} : null;
+    return null;
+  }
+  function updatePushRow() {
+    const m = keyMode.value, src = pushSource();
+    pushRow.classList.toggle('hidden', m === 'none');
+    newKeyRow.classList.toggle('hidden', m !== 'none');
+    pushBtn.disabled = !src;
+    pushRow.querySelector('.s').textContent = src ? 'Trägt den öffentlichen Schlüssel in ~/.ssh/authorized_keys ein – einmalig mit Passwort anmelden'
+      : m === 'embedded' ? 'Zuerst einen Schlüssel erzeugen, importieren oder einfügen'
+      : m === 'file' ? 'Zuerst eine Schlüsseldatei angeben' : 'Zuerst einen Schlüssel aus Bitwarden auswählen';
+  }
+  async function pushKey(publicKey) {
+    const target = hostForPush();
+    if (!target) return;
+    const src = publicKey ? {publicKey} : pushSource();
+    if (!src) { toast('Kein Schlüssel ausgewählt.'); return; }
+    const cc = currentCred();
+    const who = (cc && cc.cred.user) || user.value.trim();
+    const conn = {type: typeSel.value, id: d.id, name: label(), host: target.host, port: target.port, user: who};
+    if (cc) conn.credRef = cc.cred.id;
+    if (!await confirmBox('Schlüssel übertragen?',
+      `Der öffentliche Schlüssel wird auf ${who || '(lokaler Benutzername)'}@${target.host}:${target.port} in ~/.ssh/authorized_keys eingetragen.\n\n` +
+      'Dafür meldest du dich einmal an – mit dem gespeicherten oder hier eingegebenen Passwort, sonst wird danach gefragt. Danach meldet sich die Verbindung mit dem Schlüssel an.', 'Übertragen')) return;
+    const tab = {id: 'push-' + uid().slice(0, 12), conn: {name: label()}};
+    const ch = new Channel();
+    ch.onmessage = ev => { handlePrompt(tab, ev); };
+    pushBtn.disabled = newKeyBtn.disabled = true;
+    const busy = toast(`Verbinde mit ${target.host} …`, 60000);
+    try {
+      const added = await withUnlock(() => invoke('key_push', {tab: tab.id, conn, password: (!cc && pw.value) || null,
+        publicKey: src.publicKey || null, keyFile: src.keyFile || null, events: freshChannel(ch)}));
+      toast(added ? `Schlüssel auf ${target.host} eingetragen. Speichern nicht vergessen.` : `Der Schlüssel war auf ${target.host} schon eingetragen.`, 6000);
+    } catch (e) { alertBox('Übertragen fehlgeschlagen', String(e)); }
+    finally { if (busy && busy.remove) busy.remove(); pushBtn.disabled = !pushSource(); newKeyBtn.disabled = false; }
   }
   async function importKeyFile() {
     const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'});
@@ -337,9 +414,10 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   }
   function showPublic(pub) {
     if (!pub) return;
-    openModal({title: 'Öffentlicher Schlüssel', cls: 'mid', body: h('div', {}, h('p', {}, 'Diesen öffentlichen Schlüssel auf dem Server in ~/.ssh/authorized_keys eintragen:'),
+    openModal({title: 'Öffentlicher Schlüssel', cls: 'mid', body: h('div', {}, h('p', {}, 'Diesen öffentlichen Schlüssel auf dem Server in ~/.ssh/authorized_keys eintragen – oder direkt übertragen lassen:'),
       h('textarea', {class: 'mono', rows: 4, readOnly: true, value: pub})),
-      buttons: [{label: 'Schließen'}, {label: 'Kopieren', kind: 'suggested', action: async () => { await clip.writeText(pub); toast('Öffentlicher Schlüssel kopiert'); }}]});
+      buttons: [{label: 'Schließen'}, {label: 'Kopieren', action: async () => { await clip.writeText(pub); toast('Öffentlicher Schlüssel kopiert'); return false; }},
+                {label: 'Auf den Server übertragen …', kind: 'suggested', action: () => { setTimeout(() => pushKey(pub), 50); }}]});
   }
   async function exportKey() {
     const f = await dlg.save({defaultPath: 'id_c-connect'});
@@ -387,7 +465,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
 
   function update() {
     if (isFolder) return;
-    const k = typeSel.value, tv = k === 'teamviewer', web = k === 'web';
+    const k = typeSel.value, tv = k === 'teamviewer', web = k === 'web', shell = k === 'shell';
     const cc = currentCred();
     credInfo.classList.toggle('hidden', !cc);
     if (cc) credInfo.querySelector('.s').textContent =
@@ -402,11 +480,13 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     credDesc.classList.toggle('hidden', useCred);
     userRow.querySelector('.t').textContent = k === 'vnc' ? 'Benutzer (meist leer)' : web ? 'Benutzer (wird beim Anmelden eingetragen, optional)' : 'Benutzer';
     domainRow.classList.toggle('hidden', k !== 'rdp' || (useCred && !!cc.cred.domain));
-    loginGroup.classList.toggle('hidden', web);
+    loginGroup.classList.toggle('hidden', web || shell);
     webGroup.classList.toggle('hidden', !web);
+    connGroup.classList.toggle('hidden', shell);
+    shellGroup.classList.toggle('hidden', !shell);
     keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k) || (useCred && !!cc.cred.hasKey));
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
-    termGroup.classList.toggle('hidden', k !== 'ssh');
+    termGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
     keyStatus.classList.toggle('hidden', m !== 'embedded'); keyActions.classList.toggle('hidden', m !== 'embedded');
@@ -420,14 +500,17 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     }[m];
     if (m === 'embedded') refreshKey();
     if (m === 'bitwarden') refreshBitwarden();
+    updatePushRow();
     renderLook();
   }
 
   const loginGroup = isFolder ? null
     : h('div', {class: 'group'}, h('h3', {}, 'Anmeldung'), credDesc, h('div', {class: 'rows'}, row('Zugangsdaten', null, credSel), credInfo, userRow, domainRow, pwRow, forgetRow));
+  const connGroup = isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Verbindung'), h('div', {class: 'rows'}, hostRow, portRow));
   const body = h('div', {},
     group(null, null, row('Name', null, name), isFolder ? null : row('Protokoll', null, typeSel)),
-    isFolder ? null : h('div', {class: 'group'}, h('h3', {}, 'Verbindung'), h('div', {class: 'rows'}, hostRow, portRow)),
+    connGroup,
+    isFolder ? null : shellGroup,
     isFolder ? group('Zugangsdaten für enthaltene Verbindungen',
         'Verbindungen in diesem Ordner und in Unterordnern, die „Vom Ordner erben“ eingestellt haben, melden sich mit diesem Zugang an. Unterordner können die Vererbung unterbrechen.',
         row('Zugang', null, credSel))
@@ -459,6 +542,19 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       return;
     }
     const k = typeSel.value;
+    if (k === 'shell') {
+      name.classList.remove('error');
+      const result = {type: 'shell', id: d.id, name: nm || 'Lokale Shell', host: ''};
+      if (shellCmd.value.trim()) result.command = shellCmd.value.trim();
+      if (shellDir.value.trim()) result.cwd = shellDir.value.trim();
+      if (icon) result.icon = icon;
+      if (color) result.color = color;
+      Object.assign(result, termValues());
+      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
+      try { await onSave(result, '', false); }
+      catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
+      return;
+    }
     let p = +port.value || DEFAULT_PORTS[k];
     if (k === 'teamviewer') {
       const digits = hv.replace(/\D/g, '');
@@ -489,7 +585,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', 'command', 'cwd', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred();
     try { await onSave(result, ownLogin ? pw.value : '', forget.checked && ownLogin); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
@@ -556,8 +652,94 @@ async function exportJson() {
   catch (e) { alertBox('Export fehlgeschlagen', String(e)); }
 }
 
+// ---------- Schnellverbindung (ad hoc, ohne Eintrag in der Seitenleiste) ----------
+// Adresse wie „benutzer@host:port“, „[fe80::1]:22“, „DOMÄNE\benutzer@host“ oder eine URL.
+function parseQuickAddress(type, text) {
+  let t = text.trim();
+  if (!t) return null;
+  if (type === 'web') { const u = normalizeWebUrl(t); return u ? {host: u, port: 443} : null; }
+  if (type === 'teamviewer') { const d = t.replace(/\D/g, ''); return d.length >= 6 && !/[^\d -]/.test(t) ? {host: d, port: 5938} : null; }
+  t = t.replace(/^(ssh|sftp|scp|rdp|vnc):\/\//i, '').replace(/\/+$/, '');
+  let user = '', domain = '';
+  const at = t.lastIndexOf('@');
+  if (at >= 0) { user = t.slice(0, at); t = t.slice(at + 1); }
+  const bs = user.indexOf('\\');
+  if (bs > 0) { domain = user.slice(0, bs); user = user.slice(bs + 1); }
+  let host = t, port = DEFAULT_PORTS[type] || 22;
+  let m = t.match(/^\[([^\]]+)\](?::(\d+))?$/);           // [IPv6]:port
+  if (m) { host = m[1]; if (m[2]) port = +m[2]; }
+  else if ((m = t.match(/^([^:]+):(\d+)$/))) { host = m[1]; port = +m[2]; }
+  if (!host || /[\s\/@]/.test(host) || port < 1 || port > 65535) return null;
+  return {host, port, user, domain};
+}
+function quickConnectDialog() {
+  const types = TYPES;
+  const last = localStorage.getItem('vm.quickType');
+  const typeSel = selectEl(types, types.some(([k]) => k === last) ? last : 'ssh', () => update());
+  const addr = h('input', {value: localStorage.getItem('vm.quickAddr.' + typeSel.value) || '', spellcheck: false, autocapitalize: 'off', autocorrect: 'off'});
+  const credSel = h('select', {}, h('option', {value: ''}, 'Keiner – Agent bzw. Passwortabfrage'),
+    ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`)));
+  const keep = h('input', {type: 'checkbox'});
+  const addrRow = row('Adresse', ' ', addr);
+  const credRow = row('Zugang aus dem Tresor', 'Optional – Benutzer und Passwort bzw. Schlüssel kommen aus dem Zugang', credSel);
+  const keepRow = row('In der Seitenleiste speichern', 'Sonst bleibt die Verbindung nur in diesem Tab', h('label', {class: 'switch'}, keep, h('span')));
+  const hints = {
+    ssh: ['benutzer@host:port', 'z. B. root@192.168.1.10 oder admin@server.local:2222'],
+    sftp: ['benutzer@host:port', 'Dateien über SFTP, z. B. root@nas.local'],
+    rdp: ['DOMÄNE\\benutzer@host:port', 'z. B. administrator@192.168.1.20 – Passwort wird beim Verbinden abgefragt'],
+    vnc: ['host:port', 'z. B. 192.168.1.30:5901 – Passwort wird beim Verbinden abgefragt'],
+    web: ['https://host:port', 'z. B. https://192.168.1.10:8006'],
+    teamviewer: ['TeamViewer-ID', 'z. B. 123 456 789'],
+    shell: ['', ''],
+  };
+  function update() {
+    const k = typeSel.value, hint = hints[k] || ['', ''];
+    addr.placeholder = hint[0];
+    addrRow.querySelector('.s').textContent = hint[1];
+    addrRow.classList.toggle('hidden', k === 'shell');
+    credRow.classList.toggle('hidden', ['web', 'teamviewer', 'shell'].includes(k) || !credentials().length);
+    addr.classList.remove('error');
+  }
+  typeSel.addEventListener('change', () => { addr.value = localStorage.getItem('vm.quickAddr.' + typeSel.value) || ''; addr.focus(); addr.select(); });
+  update();
+  const body = h('div', {}, h('p', {class: 'desc'}, 'Einmalig verbinden, ohne vorher eine Verbindung anzulegen.'),
+    group(null, null, row('Protokoll', null, typeSel), addrRow, credRow, keepRow));
+  openModal({title: 'Schnellverbindung', cls: 'mid', body, buttons: [{label: 'Abbrechen'}, {label: 'Verbinden', kind: 'suggested', default: true, action: async () => {
+    const k = typeSel.value;
+    let conn;
+    if (k === 'shell') conn = {type: 'shell', name: 'Lokale Shell', host: ''};
+    else {
+      const a = parseQuickAddress(k, addr.value);
+      if (!a) { addr.classList.add('error'); addr.focus(); toast(addr.value.trim() ? 'Adresse nicht lesbar – ' + hints[k][0] : 'Bitte eine Adresse angeben.'); return false; }
+      const nm = k === 'web' ? a.host.replace(/^https?:\/\//, '').replace(/\/$/, '') : k === 'teamviewer' ? 'TeamViewer ' + formatTvId(a.host)
+        : `${a.user ? a.user + '@' : ''}${a.host}${a.port !== DEFAULT_PORTS[k] ? ':' + a.port : ''}`;
+      conn = {type: k, name: nm, host: a.host, port: a.port, user: a.user || ''};
+      if (a.domain) conn.domain = a.domain;
+      if (['ssh', 'sftp'].includes(k)) conn.keyMode = 'none';
+      const c = credSel.value && !credRow.classList.contains('hidden') ? credSel.value : '';
+      conn.cred = c || 'own';
+      localStorage.setItem('vm.quickAddr.' + k, addr.value.trim());
+    }
+    localStorage.setItem('vm.quickType', k);
+    if (keep.checked) {
+      conn.id = uid();
+      const folder = Tree.targetFolder();
+      folder.children = folder.children || [];
+      folder.children.push(conn);
+      if (folder !== S.data) S.expanded.add(nodeKey(folder));
+      await saveData();
+      S.selected = nodeKey(conn); renderTree(); updateOverview();
+    } else {
+      conn.id = 'adhoc-' + uid().slice(0, 16);
+      conn.adhoc = true;
+    }
+    setTimeout(() => App.connect(conn), 30);
+  }}]});
+  setTimeout(() => { addr.focus(); addr.select(); }, 60);
+}
+
 function shortcutsDialog() {
-  const rowsK = [['Strg+Umschalt+N', 'Neue SSH-Verbindung'], ['Strg+Umschalt+R', 'Neue RDP-Verbindung'], ['Strg+Enter', 'Verbinden'],
+  const rowsK = [['Strg+Umschalt+N', 'Neue SSH-Verbindung'], ['Strg+Umschalt+R', 'Neue RDP-Verbindung'], ['Strg+Umschalt+A', 'Schnellverbindung (ad hoc)'], ['Strg+Enter', 'Verbinden'],
     ['F2', 'Bearbeiten (Seitenleiste)'], ['Entf', 'Löschen (Seitenleiste)'], ['Strg+Umschalt+W', 'Tab schließen'],
     ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+C (bei Markierung), Strg+Umschalt+C', 'Im Terminal kopieren'],
     [S.platform === 'windows' ? 'Strg+V, Strg+Umschalt+V' : 'Strg+Umschalt+V, Umschalt+Einfg', 'Im Terminal einfügen'],

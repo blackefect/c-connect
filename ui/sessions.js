@@ -84,6 +84,7 @@ class SshTab extends Tab {
   constructor(conn) {
     super(conn);
     this.kind = 'ssh'; this.running = false;
+    this.local = conn.type === 'shell';   // lokale Shell: gleicher Terminal-Tab, ohne SSH und Dateibereich
     this.termWrap = h('div', {class: 'term-wrap'});
     const tp = termPrefs(conn);
     this.termWrap.style.setProperty('--term-bg', tp.theme.bg);
@@ -121,7 +122,7 @@ class SshTab extends Tab {
           || (win && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyV') || (mac && e.metaKey && e.code === 'KeyV')) {
         e.preventDefault(); this.pasteClipboard(); return false;
       }
-      if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR'].includes(e.code)) return false;
+      if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR', 'KeyA'].includes(e.code)) return false;
       if (e.ctrlKey && ['PageUp', 'PageDown', 'Comma'].includes(e.code)) return false;
       return true;
     });
@@ -160,6 +161,7 @@ class SshTab extends Tab {
   }
   // Dateibereich (SFTP über dieselbe Anmeldung): je Verbindung „immer“/„nie“, sonst laut Einstellungen
   wantsFiles() {
+    if (this.local) return false;
     const p = this.conn.sftpPanel;
     return p === 'on' ? true : p === 'off' ? false : S.settings.sftpWithSsh !== false;
   }
@@ -192,7 +194,8 @@ class SshTab extends Tab {
     ch.onmessage = ev => this.onEvent(ev);
     this.running = false; this.connecting = true;
     try {
-      await withUnlock(() => invoke('ssh_open', {tab: this.id, conn: effConn(this.conn), cols: this.term.cols, rows: this.term.rows, events: freshChannel(ch)}));
+      if (this.local) await invoke('shell_open', {tab: this.id, conn: this.conn, cols: this.term.cols, rows: this.term.rows, events: freshChannel(ch)});
+      else await withUnlock(() => invoke('ssh_open', {tab: this.id, conn: effConn(this.conn), cols: this.term.cols, rows: this.term.rows, events: freshChannel(ch)}));
     } catch (e) { this.ended(String(e), true); }
   }
   async onEvent(ev) {
@@ -214,7 +217,7 @@ class SshTab extends Tab {
     if (this.disposed) return;
     this.running = false; this.connecting = false;
     this.setLoading(false); this.setOffline(true);
-    this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── Verbindung beendet ──\x1b[0m\r\n`);
+    this.term.write(`\r\n\x1b[${error ? '31' : '2'}m${msg.replace(/\n/g, '\r\n')}\x1b[0m\r\n\x1b[2m── ${this.local ? 'Shell' : 'Verbindung'} beendet ──\x1b[0m\r\n`);
     this.showEndPrompt(msg, error);
     if (this.files) this.files.detach(error ? msg : 'Die Sitzung ist beendet. „Neu verbinden“ im Terminal verbindet auch die Dateien wieder.');
     Broadcast.refresh();
@@ -222,14 +225,14 @@ class SshTab extends Tab {
   // Rückfrage nach dem Ende der Verbindung: neu verbinden oder Tab schließen
   showEndPrompt(msg, error) {
     this.hideEndPrompt();
-    const again = h('button', {class: 'suggested', onclick: () => this.start()}, 'Neu verbinden', h('kbd', {}, 'Enter'));
+    const again = h('button', {class: 'suggested', onclick: () => this.start()}, this.local ? 'Neu starten' : 'Neu verbinden', h('kbd', {}, 'Enter'));
     const close = h('button', {onclick: () => Tabs.close(this)}, 'Tab schließen', h('kbd', {}, 'Esc'));
     const reason = (msg || '').trim();
     this.endPrompt = h('div', {class: 'ssh-ended' + (error ? ' error' : '')},
       h('div', {class: 'card'},
-        h('div', {class: 't'}, error ? 'Verbindung fehlgeschlagen' : 'Verbindung beendet'),
-        reason && !/^verbindung beendet\.?$/i.test(reason) ? h('div', {class: 'r'}, reason) : null,
-        h('div', {class: 's'}, error
+        h('div', {class: 't'}, this.local ? (error ? 'Shell konnte nicht gestartet werden' : 'Shell beendet') : error ? 'Verbindung fehlgeschlagen' : 'Verbindung beendet'),
+        reason && !/^(verbindung|shell) beendet\.?$/i.test(reason) ? h('div', {class: 'r'}, reason) : null,
+        h('div', {class: 's'}, this.local ? '„Neu starten“ öffnet eine neue Shell in diesem Tab. „Tab schließen“ schließt diesen Tab.' : error
           ? '„Neu verbinden“ versucht es noch einmal – z. B. nachdem der Server wieder erreichbar ist. „Tab schließen“ schließt diesen Tab.'
           : '„Neu verbinden“ baut die Sitzung mit denselben Zugangsdaten wieder auf' + (this.files ? ', auch der Dateibereich verbindet sich mit' : '') + '. „Tab schließen“ schließt diesen Tab.'),
         h('div', {class: 'btns'}, close, again)));

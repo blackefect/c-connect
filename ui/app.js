@@ -75,6 +75,7 @@ const Tree = {
       isF ? null : {label: 'Duplizieren', icon: 'copy', action: () => App.duplicate()},
       '-',
       {label: 'Neue Verbindung hier …', icon: 'plus', action: () => App.newConnection('ssh')},
+      {label: 'Schnellverbindung …', icon: 'bolt', key: 'Strg+Umschalt+A', action: () => quickConnectDialog()},
       {label: 'Neuer Ordner hier …', icon: 'folderplus', action: () => App.newConnection('folder')},
       '-',
       {label: 'Löschen …', icon: 'trash', key: 'Entf', action: () => App.remove()},
@@ -90,7 +91,7 @@ const OwnPw = {
   has(conn) { return !effectiveCred(conn) && this.ids.has(conn.id); },
   refreshSoon() { clearTimeout(this.t); this.t = setTimeout(() => this.refresh(), 300); },
   async refresh() {
-    const ids = connections().filter(c => c.id && c.type !== 'web' && !effectiveCred(c)).map(c => c.id);
+    const ids = connections().filter(c => c.id && !['web', 'shell'].includes(c.type) && !effectiveCred(c)).map(c => c.id);
     let have;
     try { have = await invoke('secrets_present', {ids}); } catch { return; }
     if (!have) return;
@@ -189,7 +190,7 @@ const App = {
   async connect(conn, forceWindow = false) {
     if (!conn || conn.type === 'folder') return;
     const t = conn.type;
-    if (t === 'ssh') return Tabs.add(new SshTab(conn));
+    if (t === 'ssh' || t === 'shell') return Tabs.add(new SshTab(conn));
     if (t === 'sftp') return Tabs.add(new SftpTab(conn));
     if (t === 'web') return Tabs.add(new WebTab(conn));
     if (t === 'teamviewer') return Tabs.add(new ExtTab(conn, null));
@@ -332,12 +333,15 @@ const App = {
   },
   addMenu() {
     popupMenu($('#add-btn'), [
+      {label: 'Schnellverbindung …', icon: 'bolt', key: 'Strg+Umschalt+A', action: () => quickConnectDialog()},
+      '-',
       {label: 'Neue SSH-Verbindung', icon: 'plus', key: 'Strg+Umschalt+N', action: () => this.newConnection('ssh')},
       {label: 'Neue RDP-Verbindung', icon: 'plus', key: 'Strg+Umschalt+R', action: () => this.newConnection('rdp')},
       {label: 'Neue VNC-Verbindung', icon: 'plus', action: () => this.newConnection('vnc')},
       {label: 'Neue SFTP-Verbindung', icon: 'plus', action: () => this.newConnection('sftp')},
       {label: 'Neue TeamViewer-Verbindung', icon: 'plus', action: () => this.newConnection('teamviewer')},
       {label: 'Neue Web-Oberfläche', icon: 'plus', action: () => this.newConnection('web')},
+      {label: 'Neue lokale Shell', icon: 'plus', action: () => this.newConnection('shell')},
       '-',
       {label: 'Neuer Ordner', icon: 'folderplus', action: () => this.newConnection('folder')},
     ]);
@@ -395,6 +399,7 @@ document.addEventListener('keydown', e => {
   if (inModal) return;
   if (ctrl && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); App.newConnection('ssh'); }
   else if (ctrl && e.shiftKey && e.code === 'KeyR') { e.preventDefault(); App.newConnection('rdp'); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); quickConnectDialog(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
   else if (ctrl && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); openVaultManager(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }

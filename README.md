@@ -1,6 +1,6 @@
 # C-Connect (Rust + Tauri)
 
-C-Connect (bis Version 2.5 „Verbindungsmanager“): SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten – Neubau der
+C-Connect (bis Version 2.5 „Verbindungsmanager“): SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen sowie lokale Shells verwalten – Neubau der
 bisherigen Python/GTK-Version in Rust. Läuft unter **Linux, Windows und macOS**.
 
 ## Aufbau
@@ -38,6 +38,39 @@ Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Un
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
 Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
+## Schnellverbindung (ad hoc)
+
+**Strg+Umschalt+A** (macOS: Cmd+Umschalt+A), Menü **+ › Schnellverbindung** oder Rechtsklick
+im Baum: Protokoll wählen, Adresse eintippen, verbinden – ohne vorher eine Verbindung anzulegen.
+Adressen wie `benutzer@host:port`, `[fe80::1]:22`, `DOMÄNE\benutzer@host` (RDP),
+`https://host:8006` (Web) oder eine TeamViewer-ID. Optional ein Zugang aus dem Tresor; mit
+*In der Seitenleiste speichern* wird daraus eine normale Verbindung im gewählten Ordner.
+Protokoll und letzte Adresse je Protokoll merkt sich der Dialog.
+
+## Lokale Shell
+
+Verbindungsart **Lokale Shell**: ein Terminal auf diesem Rechner im Tab, mit derselben
+Terminal-Darstellung wie SSH (je Verbindung einstellbar) und Mehrfacheingabe.
+
+* macOS/Linux: die Login-Shell des Benutzers (`$SHELL -l`), Windows: PowerShell 7 (`pwsh`),
+  sonst Windows PowerShell, sonst `cmd.exe`.
+* Im Flatpak startet die Shell über `flatpak-spawn --host` auf dem System, nicht in der Sandbox.
+* Optional ein eigenes Programm mit Argumenten (z. B. `wsl.exe`, `fish`, `htop`) und ein
+  Startordner (Standard: Benutzerordner).
+
+## SSH-Schlüssel erzeugen und übertragen
+
+Im Verbindungsdialog (SSH/SFTP, Abschnitt *SSH-Schlüssel*):
+
+* Bei Anmeldung *Keiner*: **Erzeugen und übertragen …** erzeugt einen Ed25519-Schlüssel,
+  stellt die Verbindung auf *Eingebettet* um und trägt den öffentlichen Schlüssel auf dem Server ein.
+* Bei *Eingebettet*, *Schlüsseldatei* und *Bitwarden*: **Auf den Server übertragen …** – wie
+  `ssh-copy-id`. Nach *Neu erzeugen* bietet auch das Fenster mit dem öffentlichen Schlüssel das Übertragen an.
+* Angemeldet wird dafür einmal per Agent bzw. Passwort (gespeichert, im Dialog eingegeben oder
+  abgefragt). Der Schlüssel landet in `~/.ssh/authorized_keys` (Rechte 700/600, SELinux-Kontext
+  wird angepasst), nur wenn er dort noch fehlt. Der Server braucht eine POSIX-Shell; bei
+  Windows-Servern den Schlüssel von Hand eintragen.
+
 ## Web-Oberflächen
 
 Management-Oberflächen (Proxmox, Router, NAS …) öffnen sich als eigene Webansicht im Tab.
@@ -48,6 +81,10 @@ Anmeldedaten kommen ausschließlich aus dem **Passworttresor** (Zugänge), nicht
 * Im Verbindungsdialog lässt sich ein Zugang für *Beim Öffnen automatisch ausfüllen* wählen
   (Feld `webCred`). Automatisch ausgefüllt wird nur auf der eingestellten Adresse, nie auf fremden Seiten.
 * Zugänge von Ordnern werden für Web-Oberflächen nicht vererbt.
+* **Cookies werden gelöscht:** Beim Schließen eines Web-Tabs löscht C-Connect die Cookies der
+  Sitzung (man ist danach abgemeldet). Cookies von Seiten, die in einem anderen Web-Tab noch offen
+  sind, bleiben, bis auch dieser geschlossen wird. Beim Programmstart werden Reste früherer
+  Sitzungen (z. B. nach Absturz) entfernt.
 
 ## RDP und VNC im Tab
 
@@ -140,7 +177,7 @@ Sync-Datei geteilt; Passwort und Schlüssel liegen unter `cred:<id>` im Speicher
 Endet eine SSH-Sitzung (Abmeldung, Abbruch, Fehler), zeigt der Tab den Grund und erklärt die
 beiden Knöpfe: **Neu verbinden** (Enter) baut die Sitzung mit denselben Zugangsdaten wieder
 auf – samt Dateibereich –, **Tab schließen** (Esc) schließt den Tab. RDP-, VNC- und externe
-Tabs zeigen am Ende ebenso „Tab schließen“ und „Neu verbinden“.
+Tabs zeigen am Ende ebenso „Tab schließen“ und „Neu verbinden“, lokale Shells „Neu starten“.
 
 ### Automatische Sperre
 

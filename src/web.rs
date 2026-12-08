@@ -156,6 +156,38 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
     Ok(())
 }
 
+/// Host eines Cookies passt zu einem Host (Cookie-Domain „.example.org“ gilt auch für Unterdomänen)
+fn cookie_matches(domain: &str, host: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    let h = host.to_ascii_lowercase();
+    !d.is_empty() && (h == d || h.ends_with(&format!(".{d}")))
+}
+
+/// Cookies einer Web-Sitzung beim Schließen löschen. Cookies von Seiten, die in anderen
+/// Web-Tabs noch offen sind, bleiben erhalten (sonst wären diese abgemeldet).
+/// Muss außerhalb des Hauptthreads laufen (async-Befehl), sonst hängt WebView2 unter Windows.
+pub fn forget_cookies(app: &tauri::AppHandle, closing: &tauri::Webview) {
+    let keep: Vec<String> = app.webviews().into_iter()
+        .filter(|(l, _)| l.starts_with("web-") && l.as_str() != closing.label())
+        .filter_map(|(_, wv)| wv.url().ok().and_then(|u| u.host_str().map(|h| h.to_string())))
+        .collect();
+    let Ok(cookies) = closing.cookies() else { return };
+    for c in cookies {
+        let domain = c.domain().unwrap_or("").to_string();
+        if keep.iter().any(|h| cookie_matches(&domain, h)) { continue; }
+        let _ = closing.delete_cookie(c);
+    }
+}
+
+/// Beim Start: Cookies, die noch von früheren Web-Sitzungen stammen, löschen (alle Webansichten
+/// teilen denselben Cookie-Speicher; die Oberfläche selbst setzt keine Cookies)
+pub fn clear_leftover_cookies(app: &tauri::AppHandle, ui: &tauri::Webview) {
+    if app.webviews().keys().any(|l| l.starts_with("web-")) { return; }
+    if let Ok(cookies) = ui.cookies() {
+        for c in cookies { let _ = ui.delete_cookie(c); }
+    }
+}
+
 pub fn trust(app: &tauri::AppHandle, tab: &str, pem: String, host: String, uri: String) -> Result<(), String> {
     let wv = app.get_webview(&label(tab)).ok_or("Webansicht nicht gefunden")?;
     #[cfg(target_os = "linux")]
@@ -175,6 +207,20 @@ pub fn trust(app: &tauri::AppHandle, tab: &str, pem: String, host: String, uri: 
         wv.navigate(Url::parse(&uri).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cookie_domains() {
+        use super::cookie_matches as m;
+        assert!(m(".example.org", "example.org"));
+        assert!(m(".example.org", "pve.example.org"));
+        assert!(m("192.168.1.10", "192.168.1.10"));
+        assert!(!m("example.org", "badexample.org"));
+        assert!(!m("", "example.org"));
+        assert!(!m("192.168.1.10", "192.168.1.100"));
+    }
 }
 
 #[cfg(target_os = "linux")]

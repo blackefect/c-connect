@@ -7,6 +7,7 @@ mod external;
 mod guac;
 mod secrets;
 mod sftp;
+mod shell;
 mod ssh;
 mod store;
 mod sync;
@@ -27,6 +28,8 @@ pub struct AppState {
     pub secrets: secrets::Secrets,
     pub settings: Mutex<Value>,
     pub ssh: Mutex<HashMap<String, ssh::SshConn>>,
+    /// lokale Shells (Verbindungsart „shell“), gleiche Tab-Kennungen wie SSH
+    pub shells: Mutex<HashMap<String, mpsc::UnboundedSender<shell::Msg>>>,
     pub sftp: Mutex<HashMap<String, sftp::SftpConn>>,
     pub guac: Mutex<HashMap<String, mpsc::UnboundedSender<String>>>,
     pub ext: Mutex<HashMap<String, u32>>,
@@ -508,10 +511,19 @@ async fn ssh_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String
     Ok(())
 }
 
+/// Lokale Shell im Tab; Eingaben laufen wie bei SSH über ssh_input/ssh_resize/ssh_close
+#[tauri::command]
+fn shell_open(app: tauri::AppHandle, tab: String, conn: Value, cols: u32, rows: u32,
+              events: Channel<ssh::SshEvent>) -> R<()> {
+    shell::run(app, tab, conn, cols, rows, events)
+}
+
 #[tauri::command]
 fn ssh_input(state: State<'_, AppState>, tab: String, data: String) {
     if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
         let _ = c.input.send(ssh::Input::Data(data.into_bytes()));
+    } else if let Some(c) = state.shells.lock().unwrap().get(&tab) {
+        let _ = c.send(shell::Msg::Data(data.into_bytes()));
     }
 }
 
@@ -519,6 +531,8 @@ fn ssh_input(state: State<'_, AppState>, tab: String, data: String) {
 fn ssh_resize(state: State<'_, AppState>, tab: String, cols: u32, rows: u32) {
     if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
         let _ = c.input.send(ssh::Input::Resize(cols, rows));
+    } else if let Some(c) = state.shells.lock().unwrap().get(&tab) {
+        let _ = c.send(shell::Msg::Resize(cols, rows));
     }
 }
 
@@ -526,6 +540,9 @@ fn ssh_resize(state: State<'_, AppState>, tab: String, cols: u32, rows: u32) {
 fn ssh_close(state: State<'_, AppState>, tab: String) {
     if let Some(c) = state.ssh.lock().unwrap().get(&tab) {
         let _ = c.input.send(ssh::Input::Close);
+    }
+    if let Some(c) = state.shells.lock().unwrap().get(&tab) {
+        let _ = c.send(shell::Msg::Close);
     }
     state.sftp.lock().unwrap().remove(&tab);
     let keys: Vec<String> = state.pending.lock().unwrap().keys().filter(|k| k.starts_with(&format!("{tab}:"))).cloned().collect();
@@ -660,6 +677,23 @@ async fn key_export(state: State<'_, AppState>, id: String, path: PathBuf) -> R<
     Ok(())
 }
 
+/// Öffentlichen Schlüssel einer Verbindung auf den Server übertragen (wie ssh-copy-id).
+/// public_key: fertiger öffentlicher Schlüssel (eingebettet, Bitwarden); key_file: Schlüsseldatei.
+#[tauri::command]
+async fn key_push(state: State<'_, AppState>, tab: String, conn: Value, password: Option<String>,
+                  public_key: Option<String>, key_file: Option<String>, events: Channel<ssh::SshEvent>) -> R<bool> {
+    let public = match (public_key.filter(|k| !k.trim().is_empty()), key_file.filter(|f| !f.trim().is_empty())) {
+        (Some(k), _) => k,
+        (None, Some(f)) => ssh::public_of_file(&f)?,
+        _ => return Err("Kein Schlüssel ausgewählt.".into()),
+    };
+    let r = ssh::push_key(&state, &tab, &conn, password, &public, &events).await;
+    // offene Rückfragen dieses Vorgangs verwerfen
+    let keys: Vec<String> = state.pending.lock().unwrap().keys().filter(|k| k.starts_with(&format!("{tab}:"))).cloned().collect();
+    for k in keys { state.pending.lock().unwrap().remove(&k); }
+    r
+}
+
 #[tauri::command]
 async fn agent_list(source: String) -> R<Value> {
     let ids = ssh::agent_identities(&source).await?;
@@ -751,9 +785,12 @@ fn web_show(app: tauri::AppHandle, tab: String, visible: bool) -> R<()> {
     Ok(())
 }
 
+/// Web-Tab schließen und die Cookies der Sitzung löschen (async: unter Windows darf das
+/// Lesen der Cookies nicht im Hauptthread laufen)
 #[tauri::command]
-fn web_close(app: tauri::AppHandle, tab: String) {
+async fn web_close(app: tauri::AppHandle, tab: String) {
     if let Some(wv) = app.get_webview(&web::label(&tab)) {
+        web::forget_cookies(&app, &wv);
         let _ = wv.close();
     }
 }
@@ -829,6 +866,7 @@ fn main() {
             secrets,
             settings: Mutex::new(settings),
             ssh: Mutex::new(HashMap::new()),
+            shells: Mutex::new(HashMap::new()),
             sftp: Mutex::new(HashMap::new()),
             guac: Mutex::new(HashMap::new()),
             ext: Mutex::new(HashMap::new()),
@@ -866,6 +904,15 @@ fn main() {
             let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
             win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
                           LogicalPosition::new(0.0, 0.0), size)?;
+            // Cookies früherer Web-Sitzungen löschen (z. B. nach Absturz oder Beenden mit offenen
+            // Web-Tabs). Die Oberfläche selbst nutzt keine Cookies.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                if let Some(ui) = handle.get_webview("ui") {
+                    web::clear_leftover_cookies(&handle, &ui);
+                }
+            });
             // Synchronisation: alle 3 Sekunden abgleichen
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -901,7 +948,7 @@ fn main() {
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
-            web_reload, web_trust, web_fill
+            web_reload, web_trust, web_fill, shell_open, key_push
         ])
         .build(tauri::generate_context!())
         .expect("C-Connect konnte nicht starten")

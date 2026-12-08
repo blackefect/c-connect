@@ -467,13 +467,101 @@ pub fn validate_key(text: &str) -> Result<String, String> {
 pub fn key_info(text: &str, passphrase: Option<&str>) -> Value {
     let enc = key_is_encrypted(text);
     let mut info = serde_json::json!({"has": true, "encrypted": enc, "public": null, "fingerprint": null, "type": null});
-    if let Ok(k) = keys::decode_secret_key(text, passphrase) {
-        let pk = k.public_key();
+    let pk = keys::decode_secret_key(text, passphrase).ok().map(|k| k.public_key().clone())
+        // OpenSSH-Format: der öffentliche Teil liegt unverschlüsselt vor, auch ohne Passphrase lesbar
+        .or_else(|| keys::ssh_key::PrivateKey::from_openssh(text.trim()).ok().map(|k| k.public_key().clone()));
+    if let Some(pk) = pk {
         info["public"] = serde_json::json!(pk.to_openssh().ok());
         info["fingerprint"] = serde_json::json!(pk.fingerprint(HashAlg::Sha256).to_string());
         info["type"] = serde_json::json!(pk.algorithm().to_string());
     }
     info
+}
+
+// --------------------------------------------------------------------------
+// Öffentlichen Schlüssel auf den Server übertragen (wie ssh-copy-id)
+// --------------------------------------------------------------------------
+
+/// Öffentlichen Schlüssel prüfen: eine Zeile im OpenSSH-Format, ohne Zeichen, die das
+/// Skript auf dem Server stören könnten.
+pub fn check_public_key(text: &str) -> Result<String, String> {
+    let line = text.trim();
+    if line.is_empty() { return Err("Kein öffentlicher Schlüssel vorhanden.".into()); }
+    if line.contains('\n') || line.contains('\r') || line.contains('\'') || line.chars().any(|c| c.is_control()) {
+        return Err("Der öffentliche Schlüssel enthält ungültige Zeichen (z. B. Apostroph im Kommentar).".into());
+    }
+    PublicKey::from_openssh(line).map_err(|e| format!("Kein gültiger öffentlicher SSH-Schlüssel: {e}"))?;
+    Ok(line.to_string())
+}
+
+/// Öffentlicher Schlüssel zu einer Schlüsseldatei: Datei.pub, sonst aus der privaten Datei
+pub fn public_of_file(path: &str) -> Result<String, String> {
+    let p = expand_home(path);
+    if let Ok(t) = std::fs::read_to_string(format!("{}.pub", p.display())) {
+        if let Ok(k) = check_public_key(&t) { return Ok(k); }
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| format!("Schlüsseldatei {}: {e}", p.display()))?;
+    key_info(&text, None).get("public").and_then(|v| v.as_str()).map(|s| s.to_string())
+        .ok_or_else(|| format!("Öffentlicher Schlüssel zu {} nicht gefunden (auch keine .pub-Datei).", p.display()))
+}
+
+/// Skript für den Server (läuft in sh, unabhängig von der Login-Shell): trägt den Schlüssel in
+/// ~/.ssh/authorized_keys ein, falls er noch fehlt, und setzt die Rechte wie ssh-copy-id.
+pub fn push_script(public: &str) -> String {
+    format!(r#"umask 077
+d="$HOME/.ssh"; f="$d/authorized_keys"
+mkdir -p "$d" && touch "$f" || exit 3
+if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f"; fi
+if grep -qxF -- '{public}' "$f"; then echo VM_KEY_EXISTS; else printf '%s\n' '{public}' >> "$f" && echo VM_KEY_ADDED || exit 4; fi
+chmod 700 "$d"; chmod 600 "$f"
+command -v restorecon >/dev/null 2>&1 && restorecon -F "$d" "$f" >/dev/null 2>&1
+exit 0
+"#)
+}
+
+/// Mit Passwort (bzw. Agent) anmelden und den Schlüssel eintragen.
+/// Ergebnis: true = neu eingetragen, false = war schon vorhanden.
+pub async fn push_key(state: &AppState, tab: &str, conn: &Value, password: Option<String>, public: &str,
+                      events: &Channel<SshEvent>) -> Result<bool, String> {
+    let public = check_public_key(public)?;
+    // Anmeldung ohne den (noch nicht hinterlegten) Schlüssel: Agent, dann Passwort
+    let mut c = conn.clone();
+    c["keyMode"] = Value::from("none");
+    let password = match password.filter(|p| !p.is_empty()) {
+        Some(p) => Some(p),
+        None => state.secrets.get(&secret_base(conn)).await?,
+    };
+    let h = connect(state, tab, &c, Creds { password, key_text: None }, events).await?;
+    let _ = events.send(SshEvent::Status { text: "Schlüssel wird eingetragen …".into() });
+    let result = async {
+        let mut ch = h.channel_open_session().await.map_err(|e| e.to_string())?;
+        ch.exec(true, "sh").await.map_err(|e| e.to_string())?;
+        ch.data(push_script(&public).as_bytes()).await.map_err(|e| e.to_string())?;
+        ch.eof().await.map_err(|e| e.to_string())?;
+        let (mut out, mut code) = (Vec::new(), None);
+        let wait = async {
+            while let Some(msg) = ch.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => out.extend_from_slice(&data),
+                    ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+        };
+        if tokio::time::timeout(std::time::Duration::from_secs(60), wait).await.is_err() {
+            return Err("Zeitüberschreitung beim Eintragen des Schlüssels.".to_string());
+        }
+        let text = String::from_utf8_lossy(&out).to_string();
+        if text.contains("VM_KEY_ADDED") { return Ok(true); }
+        if text.contains("VM_KEY_EXISTS") { return Ok(false); }
+        let detail = text.trim();
+        Err(format!("Der Schlüssel konnte nicht eingetragen werden{}{}\n\nDer Server braucht eine POSIX-Shell (Linux, BSD, macOS). Bei Windows-Servern den Schlüssel von Hand in authorized_keys bzw. administrators_authorized_keys eintragen.",
+            code.map(|c| format!(" (Status {c})")).unwrap_or_default(),
+            if detail.is_empty() { ".".to_string() } else { format!(":\n{}", detail.chars().take(600).collect::<String>()) }))
+    }.await;
+    let _ = h.disconnect(Disconnect::ByApplication, "", "de").await;
+    result
 }
 
 #[cfg(test)]
@@ -485,6 +573,54 @@ mod tests {
         assert_eq!(split_host("server", Some(2200), 22), ("server".into(), 2200));
         assert_eq!(split_host("[::1]:2022", None, 22), ("::1".into(), 2022));
         assert_eq!(split_host("fe80::1", None, 22), ("fe80::1".into(), 22));
+    }
+    #[test]
+    fn public_key_checks() {
+        let (_, public) = generate_key("test@c-connect").unwrap();
+        assert_eq!(check_public_key(&format!("  {public}\n")).unwrap(), public);
+        assert!(check_public_key("ssh-ed25519 AAAA kaputt").is_err());
+        assert!(check_public_key(&format!("{public}'; rm -rf ~")).is_err());
+        assert!(check_public_key("").is_err());
+        let script = push_script(&public);
+        assert!(script.contains(&format!("grep -qxF -- '{public}'")));
+    }
+    #[test]
+    fn push_script_runs_locally() {
+        // Skript in einem Wegwerf-HOME ausführen: erst eintragen, beim zweiten Mal erkennen
+        if cfg!(windows) { return; }
+        let (_, public) = generate_key("test@c-connect").unwrap();
+        let home = std::env::temp_dir().join(format!("cc-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(home.join(".ssh/authorized_keys"), "ssh-ed25519 AAAAvorhanden alt").unwrap(); // ohne Zeilenende
+        let run = || {
+            let out = std::process::Command::new("sh").env("HOME", &home)
+                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().and_then(|mut c| {
+                    use std::io::Write;
+                    c.stdin.take().unwrap().write_all(push_script(&public).as_bytes())?;
+                    c.wait_with_output()
+                }).unwrap();
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        assert!(run().contains("VM_KEY_ADDED"));
+        assert!(run().contains("VM_KEY_EXISTS"));
+        let ak = std::fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap();
+        assert_eq!(ak, format!("ssh-ed25519 AAAAvorhanden alt\n{public}\n"));
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(home.join(".ssh/authorized_keys")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(home.join(".ssh")).unwrap().permissions().mode() & 0o777, 0o700);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+    #[test]
+    fn encrypted_key_shows_public() {
+        let (private, public) = generate_key("enc").unwrap();
+        let k = keys::ssh_key::PrivateKey::from_openssh(&private).unwrap();
+        let enc = k.encrypt(&mut rand::rngs::SysRng, "geheim").unwrap().to_openssh(keys::ssh_key::LineEnding::LF).unwrap().to_string();
+        let info = key_info(&enc, None);
+        assert_eq!(info["encrypted"], true);
+        // der Kommentar ist mitverschlüsselt – Typ und Schlüssel müssen stimmen
+        let short = |k: &str| k.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(short(info["public"].as_str().unwrap()), short(&public));
     }
     #[test]
     fn keygen_roundtrip() {

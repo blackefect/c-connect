@@ -146,6 +146,7 @@ const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
   appearance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
   link: '<rect x="3.5" y="4.5" width="17" height="6.5" rx="1"/><rect x="3.5" y="13" width="17" height="6.5" rx="1"/><path d="M7 7.75h.01M7 16.25h.01"/>',
   archive: '<rect x="3.5" y="4.5" width="17" height="4" rx=".5"/><path d="M5 8.5v11h14v-11M10 12h4"/>',
+  bolt: '<path d="M13.5 3.5L5.5 13.5h6l-1 7 8-10h-6z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
 };
 function ico(name) {
@@ -213,6 +214,7 @@ function toast(text, ms = 4000) {
   const t = h('div', {class: 'toast'}, text);
   $('#toasts').append(t);
   setTimeout(() => t.remove(), ms);
+  return t;
 }
 listen('toast', e => toast(e.payload, 5000));
 
@@ -279,7 +281,7 @@ function termPrefs(conn) {
 
 // ---------- Daten ----------
 const TYPES = [['ssh', 'SSH (Terminal)'], ['rdp', 'RDP'], ['vnc', 'VNC'], ['sftp', 'SFTP / SCP (Dateien)'],
-               ['teamviewer', 'TeamViewer'], ['web', 'Web-Oberfläche (im Tab)']];
+               ['teamviewer', 'TeamViewer'], ['web', 'Web-Oberfläche (im Tab)'], ['shell', 'Lokale Shell (dieser Rechner)']];
 const DEFAULT_PORTS = {ssh: 22, rdp: 3389, vnc: 5900, sftp: 22, teamviewer: 5938, web: 443};
 const nodeKeys = new WeakMap();
 let keyCounter = 0;
@@ -314,6 +316,7 @@ function describe(n) {
   if (n.type === 'folder') { const c = connections(n).length; return `Ordner · ${c} Verbindung${c === 1 ? '' : 'en'}`; }
   if (n.type === 'teamviewer') return `TeamViewer · ID ${formatTvId(n.host)}`;
   if (n.type === 'web') return `Web · ${n.host}`;
+  if (n.type === 'shell') return `Lokale Shell · ${n.command || 'Standard-Shell'}${n.cwd ? ' in ' + n.cwd : ''}`;
   return `${n.type.toUpperCase()} · ${n.user ? n.user + '@' : ''}${n.host}:${n.port || DEFAULT_PORTS[n.type]}`;
 }
 function normalizeWebUrl(text) {
@@ -358,7 +361,7 @@ function credFromFolders(folders) {
 function inheritedCred(node, parent) { return credFromFolders(parent ? (parent === S.data ? [] : [parent, ...ancestors(parent)]) : ancestors(node)); }
 function effectiveCred(conn) {
   // Web-Oberflächen erben keine Zugänge; sie füllen nur einen ausdrücklich gewählten aus (webCredOf)
-  if (!conn || conn.type === 'folder' || conn.type === 'web' || conn.cred === 'own') return null;
+  if (!conn || ['folder', 'web', 'shell'].includes(conn.type) || conn.cred === 'own') return null;
   if (conn.cred && conn.cred !== 'inherit') { const c = credById(conn.cred); return c ? {cred: c, from: null} : null; }
   return inheritedCred(conn);
 }
