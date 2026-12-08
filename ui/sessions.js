@@ -742,7 +742,8 @@ class WebTab extends Tab {
     const changed = own && ev.changed;
     const text = (changed ? '⚠ Das Zertifikat hat sich seit dem letzten Besuch GEÄNDERT. Das kann auf einen Angriff hindeuten – nur fortfahren, wenn das Gerät neu eingerichtet wurde.\n\n' : '') +
       `Das Zertifikat von ${ev.host} ist ${(ev.reasons.length ? ev.reasons : ['nicht vertrauenswürdig']).join(', ')}.\n\n` +
-      `Aussteller: ${ev.issuer || '?'}\nGültig bis: ${ev.until || '?'}\nSHA-256: ${ev.fingerprint}\n\n` +
+      (ev.subject ? `Ausgestellt für: ${ev.subject}\n` : '') + (ev.issuer ? `Aussteller: ${ev.issuer}\n` : '') +
+      (ev.until ? `Gültig bis: ${ev.until}\n` : '') + `SHA-256: ${ev.fingerprint}\n\n` +
       'Bei Management-Oberflächen im eigenen Netz ist das oft normal. Vergleiche den Fingerabdruck am besten mit dem am Gerät angezeigten.';
     this.showStatus(text, [
       {label: 'Abbrechen', action: () => this.showStatus('Verbindung abgebrochen – dem Zertifikat wurde nicht vertraut.', [{label: 'Erneut versuchen', kind: 'suggested', action: () => { this.hideStatus(); invoke('web_close', {tab: this.id}); this.opened = false; this.activate(); }}])},

@@ -507,16 +507,18 @@ dependencies = [
 
 [[package]]
 name = "c-connect"
-version = "2.7.0"
+version = "2.7.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
  "base64 0.23.1",
+ "block2",
  "chrono",
  "dirs",
  "gtk",
  "hex",
  "keyring",
+ "objc2",
  "portable-pty",
  "rand",
  "russh",

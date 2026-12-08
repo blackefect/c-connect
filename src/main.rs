@@ -902,8 +902,11 @@ fn main() {
             }
             let win = wb.build()?;
             let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
-            win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
+            let _ui = win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
                           LogicalPosition::new(0.0, 0.0), size)?;
+            // macOS: Abfrage für selbst signierte Zertifikate der Web-Tabs einbinden
+            #[cfg(target_os = "macos")]
+            web::mac_tls::install(app.handle(), &_ui);
             // Cookies früherer Web-Sitzungen löschen (z. B. nach Absturz oder Beenden mit offenen
             // Web-Tabs). Die Oberfläche selbst nutzt keine Cookies.
             let handle = app.handle().clone();

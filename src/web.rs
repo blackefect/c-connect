@@ -151,8 +151,10 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
 
     #[cfg(target_os = "linux")]
     linux_tls::install(app.clone(), &wv, tab_id, pinned_pem);
-    #[cfg(not(target_os = "linux"))]
-    let _ = (wv, pinned_pem); // Windows/macOS: Zertifikate prüft die System-Webansicht selbst
+    #[cfg(target_os = "macos")]
+    mac_tls::register(&wv, tab_id, &target, pinned_pem);
+    #[cfg(windows)]
+    let _ = (wv, pinned_pem); // Windows: Zertifikate prüft die System-Webansicht selbst
     Ok(())
 }
 
@@ -203,6 +205,8 @@ pub fn trust(app: &tauri::AppHandle, tab: &str, pem: String, host: String, uri: 
     }
     #[cfg(not(target_os = "linux"))]
     {
+        #[cfg(target_os = "macos")]
+        if let Some(der) = pem_to_der(&pem) { mac_tls::allow(&host, &fingerprint(&der)); }
         let _ = (pem, host);
         wv.navigate(Url::parse(&uri).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
@@ -268,5 +272,217 @@ mod linux_tls {
                 true
             });
         });
+    }
+}
+
+// --------------------------------------------------------------------------
+// Zertifikate (selbst signiert) unter macOS
+// --------------------------------------------------------------------------
+
+/// SHA-256-Fingerabdruck eines Zertifikats (DER) im Format AA:BB:…
+#[allow(dead_code)]
+fn fingerprint(der: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+}
+
+/// PEM → DER (erstes Zertifikat; auch für unter Linux gemerkte Zertifikate)
+#[allow(dead_code)]
+fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let start = pem.find("-----BEGIN CERTIFICATE-----")? + "-----BEGIN CERTIFICATE-----".len();
+    let end = start + pem[start..].find("-----END CERTIFICATE-----")?;
+    let b64: String = pem[start..end].chars().filter(|c| !c.is_whitespace()).collect();
+    base64::engine::general_purpose::STANDARD.decode(b64).ok()
+}
+
+#[allow(dead_code)]
+fn der_to_pem(der: &[u8]) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let lines: Vec<&str> = b64.as_bytes().chunks(64).map(|c| std::str::from_utf8(c).unwrap_or("")).collect();
+    format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", lines.join("\n"))
+}
+
+/// WKWebView meldet unbekannte Zertifikate nur über
+/// `webView:didReceiveAuthenticationChallenge:completionHandler:` an den Navigations-Delegate.
+/// Den von wry setzt Tauri, er kennt diese Methode nicht – die Seite bricht dann still ab.
+/// Deshalb wird die Methode beim Start in die Delegate-Klasse eingefügt (vor dem ersten
+/// Web-Tab, WebKit fragt die Methoden beim Zuweisen des Delegates ab):
+/// - vom System vertraut → normale Prüfung
+/// - Fingerabdruck für diesen Host zugelassen (gemerkt bzw. eben bestätigt) → zulassen
+/// - sonst abbrechen und in der Oberfläche „Zertifikat prüfen“ zeigen (wie unter Linux)
+#[cfg(target_os = "macos")]
+pub mod mac_tls {
+    use super::*;
+    use block2::Block;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::sel;
+    use std::collections::{HashMap, HashSet};
+    use std::ffi::{CStr, c_char, c_void};
+    use std::sync::{Mutex, OnceLock};
+
+    type Id = *mut AnyObject;
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecTrustEvaluateWithError(trust: *mut c_void, error: *mut *mut c_void) -> bool;
+        fn SecTrustGetCertificateCount(trust: *mut c_void) -> isize;
+        fn SecTrustGetCertificateAtIndex(trust: *mut c_void, ix: isize) -> *mut c_void;
+        fn SecCertificateCopyData(cert: *mut c_void) -> *mut c_void;
+        fn SecCertificateCopySubjectSummary(cert: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataGetBytePtr(d: *mut c_void) -> *const u8;
+        fn CFDataGetLength(d: *mut c_void) -> isize;
+        fn CFErrorGetCode(e: *mut c_void) -> isize;
+        fn CFRelease(p: *mut c_void);
+    }
+
+    // Nachrichten ohne Typprüfung von objc2 (Rückgabetypen hier bekannt)
+    unsafe fn send_id(obj: Id, sel: Sel) -> Id {
+        let f: unsafe extern "C" fn(Id, Sel) -> Id = unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as *const c_void) };
+        if obj.is_null() { return std::ptr::null_mut(); }
+        unsafe { f(obj, sel) }
+    }
+    unsafe fn send_ptr(obj: Id, sel: Sel) -> *mut c_void { unsafe { send_id(obj, sel) as *mut c_void } }
+    unsafe fn send_isize(obj: Id, sel: Sel) -> isize {
+        let f: unsafe extern "C" fn(Id, Sel) -> isize = unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as *const c_void) };
+        if obj.is_null() { return 0; }
+        unsafe { f(obj, sel) }
+    }
+    /// NSString/CFString → Rust-String
+    unsafe fn ns_str(s: Id) -> String {
+        if s.is_null() { return String::new(); }
+        let f: unsafe extern "C" fn(Id, Sel) -> *const c_char = unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as *const c_void) };
+        let p = unsafe { f(s, sel!(UTF8String)) };
+        if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().to_string() }
+    }
+
+    struct Tab { id: String, pinned_fp: Option<String> }
+    static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+    /// zugelassene Fingerabdrücke je Host
+    static ALLOWED: Mutex<Option<HashMap<String, HashSet<String>>>> = Mutex::new(None);
+    /// WKWebView (Zeiger) → Tab
+    static TABS: Mutex<Option<HashMap<usize, Tab>>> = Mutex::new(None);
+
+    pub fn allow(host: &str, fp: &str) {
+        ALLOWED.lock().unwrap().get_or_insert_with(HashMap::new)
+            .entry(host.to_ascii_lowercase()).or_default().insert(fp.to_string());
+    }
+    fn allowed(host: &str, fp: &str) -> bool {
+        ALLOWED.lock().unwrap().as_ref().and_then(|m| m.get(&host.to_ascii_lowercase())).map(|s| s.contains(fp)).unwrap_or(false)
+    }
+
+    /// Web-Tab anmelden: gemerktes Zertifikat der Verbindung gilt für deren Host
+    pub fn register(wv: &tauri::Webview, tab: String, target: &Url, pinned: Option<String>) {
+        let pinned_fp = pinned.as_deref().and_then(pem_to_der).map(|d| fingerprint(&d));
+        if let (Some(fp), Some(host)) = (&pinned_fp, target.host_str()) { allow(host, fp); }
+        let _ = wv.with_webview(move |pv| {
+            let mut m = TABS.lock().unwrap();
+            let m = m.get_or_insert_with(HashMap::new);
+            m.retain(|_, t| t.id != tab);
+            m.insert(pv.inner() as usize, Tab { id: tab, pinned_fp });
+        });
+    }
+
+    /// Methode in die Delegate-Klasse von wry einfügen (einmal, über die Webansicht der Oberfläche)
+    pub fn install(app: &tauri::AppHandle, ui: &tauri::Webview) {
+        let _ = APP.set(app.clone());
+        let _ = ui.with_webview(|pv| unsafe {
+            let delegate = send_id(pv.inner() as Id, sel!(navigationDelegate));
+            if delegate.is_null() { eprintln!("[web] macOS: kein Navigations-Delegate gefunden"); return; }
+            let cls = objc2::ffi::object_getClass(delegate) as *mut AnyClass;
+            let imp: Imp = std::mem::transmute(challenge as unsafe extern "C-unwind" fn(Id, Sel, Id, Id, *mut Block<dyn Fn(isize, Id)>));
+            let ok = objc2::ffi::class_addMethod(cls, sel!(webView:didReceiveAuthenticationChallenge:completionHandler:), imp, c"v@:@@@?".as_ptr());
+            if !ok.as_bool() { eprintln!("[web] macOS: Zertifikatsabfrage nicht eingebunden (Methode existiert schon?)"); }
+        });
+    }
+
+    // NSURLSessionAuthChallengeDisposition
+    const USE_CREDENTIAL: isize = 0;
+    const DEFAULT_HANDLING: isize = 1;
+    const CANCEL: isize = 2;
+
+    unsafe extern "C-unwind" fn challenge(_this: Id, _cmd: Sel, webview: Id, ch: Id, handler: *mut Block<dyn Fn(isize, Id)>) {
+        let done = |disp: isize, cred: Id| unsafe { if let Some(h) = handler.as_ref() { h.call((disp, cred)); } };
+        unsafe {
+            let space = send_id(ch, sel!(protectionSpace));
+            if ns_str(send_id(space, sel!(authenticationMethod))) != "NSURLAuthenticationMethodServerTrust" {
+                return done(DEFAULT_HANDLING, std::ptr::null_mut());
+            }
+            let trust = send_ptr(space, sel!(serverTrust));
+            if trust.is_null() { return done(DEFAULT_HANDLING, std::ptr::null_mut()); }
+            let mut err: *mut c_void = std::ptr::null_mut();
+            if SecTrustEvaluateWithError(trust, &mut err) {
+                return done(DEFAULT_HANDLING, std::ptr::null_mut());
+            }
+            let code = if err.is_null() { 0 } else { let c = CFErrorGetCode(err); CFRelease(err); c };
+            if SecTrustGetCertificateCount(trust) < 1 { return done(CANCEL, std::ptr::null_mut()); }
+            let cert = SecTrustGetCertificateAtIndex(trust, 0);
+            let data = SecCertificateCopyData(cert);
+            if data.is_null() { return done(CANCEL, std::ptr::null_mut()); }
+            let der = std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data).max(0) as usize).to_vec();
+            CFRelease(data);
+            let fp = fingerprint(&der);
+            let host = ns_str(send_id(space, sel!(host)));
+            if allowed(&host, &fp) {
+                let cls = objc2::ffi::objc_getClass(c"NSURLCredential".as_ptr()) as Id;
+                let f: unsafe extern "C" fn(Id, Sel, *mut c_void) -> Id = std::mem::transmute(objc2::ffi::objc_msgSend as *const c_void);
+                let cred = f(cls, sel!(credentialForTrust:), trust);
+                return done(USE_CREDENTIAL, cred);
+            }
+            // unbekannt: abbrechen und nachfragen (nur bei Web-Tabs; sonst normale Prüfung)
+            let tab = TABS.lock().unwrap().as_ref().and_then(|m| m.get(&(webview as usize)).map(|t| (t.id.clone(), t.pinned_fp.clone())));
+            let (Some((tab, pinned_fp)), Some(app)) = (tab, APP.get()) else { return done(DEFAULT_HANDLING, std::ptr::null_mut()) };
+            done(CANCEL, std::ptr::null_mut());
+            // WebKit fragt je Verbindung – dieselbe Rückfrage nur einmal zeigen
+            {
+                static LAST: Mutex<Option<(String, String, std::time::Instant)>> = Mutex::new(None);
+                let mut last = LAST.lock().unwrap();
+                if let Some((t, f, at)) = last.as_ref() {
+                    if *t == tab && *f == fp && at.elapsed() < std::time::Duration::from_secs(5) { return; }
+                }
+                *last = Some((tab.clone(), fp.clone(), std::time::Instant::now()));
+            }
+            let port = send_isize(space, sel!(port));
+            let page = ns_str(send_id(send_id(webview, sel!(URL)), sel!(absoluteString)));
+            let uri = match Url::parse(&page) {
+                Ok(u) if u.host_str().map(|h| h.eq_ignore_ascii_case(&host)).unwrap_or(false) => page,
+                _ => if port > 0 && port != 443 { format!("https://{host}:{port}/") } else { format!("https://{host}/") },
+            };
+            let subject = {
+                let s = SecCertificateCopySubjectSummary(cert);
+                let t = ns_str(s as Id);
+                if !s.is_null() { CFRelease(s); }
+                t
+            };
+            let reason = match code {
+                -67602 => "nicht für diese Adresse ausgestellt",            // errSecHostNameMismatch
+                -67818 => "abgelaufen",                                     // errSecCertificateExpired
+                -67819 => "noch nicht gültig",                              // errSecCertificateNotValidYet
+                -67843 | -67808 => "von einer unbekannten Stelle ausgestellt (z. B. selbst signiert)", // errSecNotTrusted, errSecCreateChainFailed
+                _ => "nicht vertrauenswürdig",
+            };
+            let _ = app.emit_to(EventTarget::webview("ui"), "web-tls", json!({
+                "tab": tab, "uri": uri, "host": host, "pem": der_to_pem(&der), "fingerprint": fp,
+                "reasons": [reason], "issuer": null, "until": null, "subject": subject,
+                "changed": pinned_fp.is_some(),
+            }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod cert_tests {
+    #[test]
+    fn pem_roundtrip() {
+        let der: Vec<u8> = (0..300u32).map(|i| (i * 7 % 256) as u8).collect();
+        let pem = super::der_to_pem(&der);
+        assert!(pem.lines().all(|l| l.len() <= 64));
+        assert_eq!(super::pem_to_der(&pem).unwrap(), der);
+        assert_eq!(super::pem_to_der(&pem.replace('\n', "\r\n")).unwrap(), der);
+        assert_eq!(super::fingerprint(b"abc").len(), 32 * 3 - 1);
     }
 }

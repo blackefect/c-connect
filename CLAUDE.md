@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.0`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.1`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
@@ -168,6 +168,14 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `push_script()` an `sh` (nicht als Befehlszeile, damit die Login-Shell egal ist).
 - Web-Cookies: `web_close` ist async (WebView2 hängt sonst beim Lesen der Cookies);
   `web::forget_cookies` schont Hosts anderer offener Web-Tabs, beim Start `clear_leftover_cookies`.
+- Zertifikate unter macOS: wrys Navigations-Delegate kennt
+  `webView:didReceiveAuthenticationChallenge:completionHandler:` nicht (WKWebView bricht bei
+  selbst signierten Zertifikaten still ab). `web::mac_tls::install` fügt die Methode beim Start per
+  `class_addMethod` in die Delegate-Klasse ein – muss vor dem ersten Web-Tab passieren, WebKit
+  fragt die Methoden beim Zuweisen des Delegates ab. Zugelassen wird per SHA-256 je Host
+  (`tlsCert` der Verbindung bzw. „Vertrauen“), sonst Ereignis `web-tls` wie unter Linux.
+  Getestet mit lokalem HTTPS-Server (selbst signiert): neu → Abfrage, gemerkt → lädt still,
+  geändert → Warnung, gültige Zertifikate → normale Prüfung.
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 

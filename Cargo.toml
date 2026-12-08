@@ -1,6 +1,6 @@
 [package]
 name = "c-connect"
-version = "2.7.0"
+version = "2.7.1"
 description = "SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 license = "MIT"
 edition = "2024"
@@ -36,6 +36,10 @@ gtk = "0.19"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 keyring = { version = "4.2.0", default-features = false, features = ["v1", "windows-native-keyring-store", "apple-native-keyring-store"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+block2 = "0.6.2"
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }

@@ -298,9 +298,10 @@ xattr -dr com.apple.quarantine /Applications/C-Connect.app
 
 ## Unterschiede je Betriebssystem
 
-* **Zertifikate von Web-Oberflächen** (selbst signiert): Unter Linux fragt die App mit
-  Fingerabdruck nach und merkt sich das Zertifikat je Verbindung. Unter Windows/macOS
-  entscheidet die System-Webansicht.
+* **Zertifikate von Web-Oberflächen** (selbst signiert): Unter Linux und macOS fragt die App mit
+  Fingerabdruck nach („Zertifikat prüfen“) und merkt sich das Zertifikat je Verbindung –
+  nur in C-Connect, nicht im System-Schlüsselbund. Ändert es sich, warnt die App. Unter
+  Windows entscheidet die System-Webansicht.
 * **RDP im eigenen Fenster:** Linux FreeRDP, Windows `mstsc`, macOS Microsoft Remote Desktop.
 * **Optik:** Windows im Fluent-Stil, Linux im GTK-Stil, macOS mit Ampelknöpfen.
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
