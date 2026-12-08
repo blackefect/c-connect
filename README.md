@@ -112,6 +112,9 @@ Krypto-Bibliotheken festlegt, die sich nicht mit russh im Hauptprogramm vertrage
 
 Der SFTP-Dateibereich neben dem SSH-Terminal wird unter *Einstellungen › Verbindungen*
 als Standard ein- und ausgeschaltet; je Verbindung lässt sich im Bearbeiten-Dialog „Immer öffnen“ oder „Nie öffnen“ festlegen (Feld `sftpPanel`). Änderungen wirken sofort auch auf offene SSH-Tabs.
+Im offenen SSH-Tab blendet der Ordner-Knopf in der Kopfleiste (oder **Strg+Umschalt+F**, macOS
+Cmd+Umschalt+F, bzw. das Kontextmenü des Terminals) den Dateibereich jederzeit aus und wieder ein –
+nur für diesen Tab, die Einstellung der Verbindung bleibt.
 
 ## Terminal-Darstellung je Verbindung
 
@@ -131,6 +134,10 @@ sie erscheint, wenn die Maus an den linken Fensterrand fährt. Einstellbar sind 
 **Einblenden nach** (Verweildauer am Rand, Standard 0 ms = sofort), **Ausblenden nach**
 (wie lange sie nach dem Verlassen sichtbar bleibt, Standard 300 ms) und die **Dauer der
 Animation** (Standard 240 ms, 0 = ohne).
+
+Über Web-Tabs füllt die Seite unter macOS das ganze Fenster; die ausgeklappte Seitenleiste legt
+sich darüber (währenddessen zeigt der Tab ein Standbild der Seite). Unter Linux und Windows bleibt
+links ein schmaler Streifen für den Rand-Auslöser frei, und die Seite rückt neben die Leiste.
 
 ## Kopieren und Links im SSH-Terminal
 

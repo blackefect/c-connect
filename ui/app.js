@@ -138,6 +138,7 @@ const Tabs = {
     $('#title').textContent = tab === this.overview ? 'C-Connect' : tab.title;
     $('#subtitle').textContent = tab === this.overview ? '' : tab.subtitle();
     $('#webfill-btn').classList.toggle('hidden', tab.kind !== 'web');
+    App.updateFilesBtn();
     tab.activate();
   },
   close(tab) {
@@ -234,6 +235,7 @@ const App = {
       for (const t of Tabs.list) if (t.setFiles && t.conn.id === result.id) {
         for (const k of ['sftpPanel', ...TERM_KEYS]) if (result[k] !== undefined) t.conn[k] = result[k]; else delete t.conn[k];
         t.setFiles(t.wantsFiles());
+        App.updateFilesBtn();
         t.applyPrefs();
       }
       await saveData();
@@ -277,6 +279,7 @@ const App = {
     document.documentElement.style.setProperty('--sidebar-w', (S.settings.sidebarWidth || 300) + 'px');
     document.documentElement.style.setProperty('--side-anim', (S.settings.sidebarAnimation ?? 240) + 'ms');
     if (!S.settings.autohide) document.body.classList.remove('side-open');
+    webEdgeWatch();
     this.relayout();
   },
   relayout() { setTimeout(() => { const t = Tabs.active; if (t && t.sendBounds) t.sendBounds(); if (t && t.refit) t.refit(); }, 180); },
@@ -287,17 +290,38 @@ const App = {
     this.relayout();
   },
   toggleSidebar() {
-    if (S.settings.autohide) document.body.classList.toggle('side-open');
+    if (S.settings.autohide) { if (document.body.classList.contains('side-open')) this.hideSidebar(); else this.openSidebar(); }
     else document.body.classList.toggle('side-hidden');
     this.relayout();
+  },
+  // ausklappen; über einer Webseite erst deren Bild zeigen, damit die Seitenleiste darüber liegt
+  async openSidebar() {
+    if (document.body.classList.contains('side-open') || this.opening) return;
+    const t = Tabs.active;
+    this.opening = true;
+    try { if (t && t.kind === 'web') await t.freeze(); }
+    finally { this.opening = false; }
+    document.body.classList.add('side-open');
+  },
+  // Dateibereich im aktiven SSH-Tab ein-/ausblenden (gilt nur für diesen Tab, nicht für die Verbindung)
+  toggleFiles() {
+    const t = Tabs.active;
+    if (!t || t.kind !== 'ssh' || t.local) return;
+    t.setFiles(!t.files);
+    this.updateFilesBtn();
+  },
+  updateFilesBtn() {
+    const t = Tabs.active, b = $('#files-btn');
+    b.classList.toggle('hidden', !t || t.kind !== 'ssh' || !!t.local);
+    b.classList.toggle('on', !!(t && t.files));
   },
   hideSidebar() { document.body.classList.remove('side-open'); },
   // Zeiten für das automatische Ein-/Ausblenden (Einstellungen › Darstellung › Seitenleiste)
   showSidebarSoon() {
     if (this.showT) return;
     const ms = S.settings.sidebarShowDelay ?? 0;
-    if (ms <= 0) { document.body.classList.add('side-open'); return; }
-    this.showT = setTimeout(() => { this.showT = null; document.body.classList.add('side-open'); }, ms);
+    if (ms <= 0) { this.openSidebar(); return; }
+    this.showT = setTimeout(() => { this.showT = null; this.openSidebar(); }, ms);
   },
   cancelShow() { clearTimeout(this.showT); this.showT = null; },
   hideSidebarSoon() { clearTimeout(this.hideT); this.hideT = setTimeout(() => this.hideSidebar(), S.settings.sidebarHideDelay ?? 300); },
@@ -402,6 +426,7 @@ document.addEventListener('keydown', e => {
   else if (ctrl && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); quickConnectDialog(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
   else if (ctrl && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); openVaultManager(); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); App.toggleFiles(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }
   else if (ctrl && e.code === 'Comma') { e.preventDefault(); openPreferences(); }
   else if (ctrl && k === 'PageDown') { e.preventDefault(); Tabs.step(1); }
@@ -445,6 +470,8 @@ async function init() {
   $('#menu-btn').onclick = () => App.menu();
   $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
   $('#vault-btn').onclick = () => openVaultManager();
+  $('#files-btn').append(ico('files'));
+  $('#files-btn').onclick = () => App.toggleFiles();
   $('#webfill-btn').append(ico('key'));
   $('#webfill-btn').onclick = () => { const t = Tabs.active; if (t && t.kind === 'web') t.fillMenu($('#webfill-btn')); };
   $('#immersive-exit').onclick = () => App.leaveImmersive();

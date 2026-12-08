@@ -777,6 +777,18 @@ fn web_bounds(app: tauri::AppHandle, tab: String, rect: (f64, f64, f64, f64)) ->
     Ok(())
 }
 
+/// Bild der sichtbaren Webseite als data:-URL (nur macOS, sonst Fehler)
+#[tauri::command]
+async fn web_snapshot(app: tauri::AppHandle, tab: String) -> R<String> {
+    web::snapshot(&app, &tab).await
+}
+
+/// Mausposition am linken Fensterrand überwachen, solange ein Web-Tab sichtbar ist
+#[tauri::command]
+fn web_edge(app: tauri::AppHandle, on: bool) {
+    web::edge_watch(&app, on);
+}
+
 #[tauri::command]
 fn web_show(app: tauri::AppHandle, tab: String, visible: bool) -> R<()> {
     if let Some(wv) = app.get_webview(&web::label(&tab)) {
@@ -951,7 +963,7 @@ fn main() {
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
-            web_reload, web_trust, web_fill, shell_open, key_push
+            web_reload, web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push
         ])
         .build(tauri::generate_context!())
         .expect("C-Connect konnte nicht starten")

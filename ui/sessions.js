@@ -122,7 +122,7 @@ class SshTab extends Tab {
           || (win && e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyV') || (mac && e.metaKey && e.code === 'KeyV')) {
         e.preventDefault(); this.pasteClipboard(); return false;
       }
-      if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR', 'KeyA'].includes(e.code)) return false;
+      if (e.ctrlKey && e.shiftKey && ['KeyW', 'KeyB', 'KeyN', 'KeyR', 'KeyA', 'KeyF'].includes(e.code)) return false;
       if (e.ctrlKey && ['PageUp', 'PageDown', 'Comma'].includes(e.code)) return false;
       return true;
     });
@@ -157,6 +157,8 @@ class SshTab extends Tab {
       {label: 'Alles auswählen', icon: 'selectall', action: () => { this.term.selectAll(); this.term.focus(); }},
       '-',
       {label: 'Terminal leeren', icon: 'trash', action: () => { this.term.clear(); this.term.focus(); }},
+      this.local ? null : '-',
+      this.local ? null : {label: this.files ? 'Dateibereich schließen' : 'Dateibereich öffnen', icon: 'files', key: S.platform === 'macos' ? 'Cmd+Umschalt+F' : 'Strg+Umschalt+F', action: () => { Tabs.active === this ? App.toggleFiles() : this.setFiles(!this.files); }},
     ], {x, y});
   }
   // Dateibereich (SFTP über dieselbe Anmeldung): je Verbindung „immer“/„nie“, sonst laut Einstellungen
@@ -685,19 +687,40 @@ class WebTab extends Tab {
   rect() {
     const r = this.host.getBoundingClientRect();
     // Die Webseite ist eine eigene, native Ansicht und liegt immer über der Oberfläche.
-    // Bei automatisch ausgeblendeter Seitenleiste links einen Streifen frei lassen (sonst erreicht
-    // die Maus den Rand-Auslöser nicht); ist die Seitenleiste ausgeklappt, rückt die Seite neben sie.
+    // macOS: Sie füllt den Tab ganz aus; den linken Rand überwacht web_edge, die ausgeklappte
+    // Seitenleiste überdeckt ein Bild der Seite (freeze).
+    // Sonst: links einen Streifen frei lassen (dort erreicht die Maus den Rand-Auslöser), bei
+    // ausgeklappter Seitenleiste rückt die Seite neben sie.
     let left = r.left;
-    if (S.settings.autohide && !document.body.classList.contains('immersive')) {
+    if (S.settings.autohide && !webOverlap() && !document.body.classList.contains('immersive')) {
       const open = document.body.classList.contains('side-open');
       left = Math.max(left, open ? 8 + $('#sidebar').offsetWidth + 8 : 12);
     }
     return [left, r.top, Math.max(1, r.right - left), r.height];
   }
+  // Seitenleiste klappt aus: Bild der Seite zeigen und die native Ansicht ausblenden
+  async freeze() {
+    if (!webOverlap() || !this.opened || this.statusShown || this.frozen || !this.active()) return;
+    this.frozen = true;
+    let img = null;
+    try { img = await invoke('web_snapshot', {tab: this.id}); } catch {}
+    if (!this.frozen) return;   // inzwischen wieder eingeklappt
+    if (img) this.host.style.backgroundImage = `url("${img}")`;
+    this.syncVisible();
+  }
+  // Seitenleiste eingeklappt: echte Seite wieder zeigen
+  thaw() {
+    if (!this.frozen) return;
+    this.frozen = false;
+    this.syncVisible(); this.sendBounds();
+    setTimeout(() => { if (!this.frozen) this.host.style.backgroundImage = ''; }, 200);
+  }
   active() { return Tabs.active === this; }
   async activate() {
+    webEdgeWatch();
     if (!this.opened) { this.opened = true; await this.open(); }
     this.syncVisible(); this.sendBounds();
+    if (document.body.classList.contains('side-open')) this.freeze();
   }
   async open() {
     this.setLoading(true);
@@ -709,8 +732,12 @@ class WebTab extends Tab {
     this.syncVisible();
   }
   sendBounds() { if (this.opened && this.active() && this.host.offsetWidth) invoke('web_bounds', {tab: this.id, rect: this.rect()}); }
-  syncVisible() { if (this.opened) invoke('web_show', {tab: this.id, visible: this.active() && !this.statusShown && !overlayCount}); }
-  deactivate() { if (this.opened) invoke('web_show', {tab: this.id, visible: false}); }
+  syncVisible() { if (this.opened) invoke('web_show', {tab: this.id, visible: this.active() && !this.statusShown && !overlayCount && !this.frozen}); }
+  deactivate() {
+    this.frozen = false; this.host.style.backgroundImage = '';
+    if (this.opened) invoke('web_show', {tab: this.id, visible: false});
+    webEdgeWatch();
+  }
   close() { invoke('web_close', {tab: this.id}); }
   // Zugang aus dem Tresor in die gerade angezeigte Seite eintragen
   fillMenu(anchor) {
@@ -757,10 +784,35 @@ class WebTab extends Tab {
       }}], 'Zertifikat prüfen', svgUrl('shield', changed ? '#e66100' : accentColor()));
   }
 }
+// Seitenleiste überlappt die Webseite (Bild der Seite darunter, Rand per web_edge) – bisher nur
+// unter macOS getestet; unter Linux/Wayland ist die Mausposition außerhalb der Oberfläche unsicher
+function webOverlap() { return S.platform === 'macos'; }
+// Mausposition am linken Rand überwachen, solange ein Web-Tab sichtbar ist und die Seitenleiste
+// automatisch ausblendet (über der nativen Ansicht kommen keine Mausereignisse an)
+let webEdgeOn = null;
+function webEdgeWatch() {
+  const t = Tabs.active;
+  const on = !!(webOverlap() && t && t.kind === 'web' && S.settings.autohide && !document.body.classList.contains('immersive'));
+  if (on !== webEdgeOn) { webEdgeOn = on; invoke('web_edge', {on}).catch(() => {}); }
+}
+listen('web-edge', e => {
+  if (!S.settings.autohide || document.body.classList.contains('immersive')) return;
+  if (e.payload) { clearTimeout(App.hideT); if (!document.body.classList.contains('side-open')) App.showSidebarSoon(); }
+  else App.cancelShow();
+});
 overlayHooks.push(open => { const t = Tabs.active; if (t && t.kind === 'web') t.syncVisible(); });
-// Seitenleiste ein-/ausgeklappt, Vollbild usw.: Webseite sofort neu platzieren
-new MutationObserver(() => { const t = Tabs.active; if (t && t.kind === 'web') t.sendBounds(); })
-  .observe(document.body, {attributes: true, attributeFilter: ['class']});
+// Seitenleiste ein-/ausgeklappt, Vollbild usw.: Webseite sofort neu platzieren; nach dem
+// Einklappen (Animation abwarten) die echte Seite wieder zeigen
+let webThawT = null;
+new MutationObserver(() => {
+  webEdgeWatch();
+  const t = Tabs.active;
+  if (!t || t.kind !== 'web') return;
+  t.sendBounds();
+  clearTimeout(webThawT);
+  if (t.frozen && !document.body.classList.contains('side-open'))
+    webThawT = setTimeout(() => { if (Tabs.active === t && !document.body.classList.contains('side-open')) t.thaw(); }, (S.settings.sidebarAnimation ?? 240) + 20);
+}).observe(document.body, {attributes: true, attributeFilter: ['class']});
 listen('web-tls', e => { const t = Tabs.byId(e.payload.tab); if (t) t.onTls(e.payload); });
 listen('web-popup', e => {
   const parent = Tabs.byId(e.payload.tab);

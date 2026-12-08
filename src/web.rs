@@ -486,3 +486,126 @@ mod cert_tests {
         assert_eq!(super::fingerprint(b"abc").len(), 32 * 3 - 1);
     }
 }
+
+// --------------------------------------------------------------------------
+// Rand-Auslöser der Seitenleiste über Web-Tabs
+// --------------------------------------------------------------------------
+// Über einer Webseite (eigene, native Ansicht) bekommt die Oberfläche keine Mausbewegungen.
+// Statt eines freien Streifens am linken Rand fragt ein Hintergrund-Thread die Mausposition ab,
+// solange ein Web-Tab sichtbar ist, und meldet „web-edge“, wenn die Maus den linken Rand
+// erreicht bzw. verlässt.
+
+static EDGE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EDGE_STARTED: std::sync::Once = std::sync::Once::new();
+
+/// Breite des Auslösebereichs in logischen Punkten
+const EDGE_PX: f64 = 6.0;
+
+pub fn edge_watch(app: &tauri::AppHandle, on: bool) {
+    use std::sync::atomic::Ordering;
+    EDGE_ON.store(on, Ordering::Relaxed);
+    if !on { return; }
+    let app = app.clone();
+    EDGE_STARTED.call_once(move || {
+        std::thread::spawn(move || {
+            let mut inside = false;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                let now = EDGE_ON.load(Ordering::Relaxed) && at_edge(&app).unwrap_or(false);
+                if now != inside {
+                    inside = now;
+                    let _ = app.emit_to(EventTarget::webview("ui"), "web-edge", inside);
+                }
+            }
+        });
+    });
+}
+
+fn at_edge(app: &tauri::AppHandle) -> Option<bool> {
+    let win = app.get_window("main")?;
+    if !win.is_focused().ok()? || win.is_minimized().ok()? { return Some(false); }
+    let c = win.cursor_position().ok()?;
+    let p = win.inner_position().ok()?;
+    let s = win.inner_size().ok()?;
+    let scale = win.scale_factor().ok()?;
+    let (x, y) = ((c.x - p.x as f64) / scale, (c.y - p.y as f64) / scale);
+    let (w, h) = (s.width as f64 / scale, s.height as f64 / scale);
+    Some(x >= -1.0 && x <= EDGE_PX && y >= 0.0 && y <= h && w > 0.0)
+}
+
+// --------------------------------------------------------------------------
+// Bild der Webseite (für die überlappende Seitenleiste)
+// --------------------------------------------------------------------------
+// Die native Webansicht liegt immer über der Oberfläche. Damit die Seitenleiste die Seite
+// überdecken kann, statt sie zu verschieben, zeigt die Oberfläche währenddessen ein Bild der
+// Seite und blendet die echte Ansicht aus. Bisher nur unter macOS; sonst Fehler → die Seite
+// rückt wie bisher neben die Seitenleiste.
+
+pub async fn snapshot(app: &tauri::AppHandle, tab: &str) -> Result<String, String> {
+    let wv = app.get_webview(&label(tab)).ok_or("Web-Tab nicht gefunden")?;
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+        let tx = std::sync::Mutex::new(Some(tx));
+        wv.with_webview(move |pv| mac_snap::take(pv.inner(), move |jpg| {
+            if let Some(tx) = tx.lock().unwrap().take() { let _ = tx.send(jpg); }
+        })).map_err(|e| e.to_string())?;
+        let jpg = tokio::time::timeout(std::time::Duration::from_secs(2), rx).await
+            .map_err(|_| "Zeitüberschreitung")?.map_err(|_| "abgebrochen")?.ok_or("kein Bild")?;
+        use base64::Engine;
+        Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = wv;
+        Err("auf diesem System nicht unterstützt".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac_snap {
+    use block2::RcBlock;
+    use objc2::runtime::{AnyObject, Sel};
+    use objc2::sel;
+    use std::ffi::c_void;
+
+    type Id = *mut AnyObject;
+
+    unsafe fn msg<F: Copy>() -> F {
+        // objc_msgSend in die passende Signatur umdeuten (Typen hier bekannt)
+        unsafe { std::mem::transmute_copy::<*const c_void, F>(&(objc2::ffi::objc_msgSend as *const c_void)) }
+    }
+
+    /// WKWebView-Inhalt als JPEG; `done` läuft im Hauptthread (auch bei Fehlern, dann mit None)
+    pub fn take(webview: *mut c_void, done: impl Fn(Option<Vec<u8>>) + 'static) {
+        let block = RcBlock::new(move |img: Id, _err: Id| done(unsafe { to_jpeg(img) }));
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel, Id, &block2::Block<dyn Fn(Id, Id)>) = msg();
+            f(webview as Id, sel!(takeSnapshotWithConfiguration:completionHandler:), std::ptr::null_mut(), &block);
+        }
+    }
+
+    unsafe fn to_jpeg(img: Id) -> Option<Vec<u8>> {
+        if img.is_null() { return None; }
+        unsafe {
+            let send_id: unsafe extern "C" fn(Id, Sel) -> Id = msg();
+            let tiff = send_id(img, sel!(TIFFRepresentation));
+            if tiff.is_null() { return None; }
+            let cls = objc2::ffi::objc_getClass(c"NSBitmapImageRep".as_ptr()) as Id;
+            let with_data: unsafe extern "C" fn(Id, Sel, Id) -> Id = msg();
+            let rep = with_data(cls, sel!(imageRepWithData:), tiff);
+            if rep.is_null() { return None; }
+            let dict_cls = objc2::ffi::objc_getClass(c"NSDictionary".as_ptr()) as Id;
+            let props = send_id(dict_cls, sel!(dictionary));
+            // NSBitmapImageFileTypeJPEG = 3
+            let repr: unsafe extern "C" fn(Id, Sel, usize, Id) -> Id = msg();
+            let data = repr(rep, sel!(representationUsingType:properties:), 3, props);
+            if data.is_null() { return None; }
+            let bytes: unsafe extern "C" fn(Id, Sel) -> *const u8 = msg();
+            let len: unsafe extern "C" fn(Id, Sel) -> usize = msg();
+            let (p, n) = (bytes(data, sel!(bytes)), len(data, sel!(length)));
+            if p.is_null() || n == 0 { return None; }
+            Some(std::slice::from_raw_parts(p, n).to_vec())
+        }
+    }
+}
