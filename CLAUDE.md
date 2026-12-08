@@ -37,6 +37,9 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 - Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.1`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
+  Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
+  Version, und die Build-Skripte (bauen `vm-remote` mit `--locked`) brechen ab („cannot update the
+  lock file … because --locked was passed“) – so bei 2.7.1 passiert. Beide Lock-Dateien mitcommitten.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
 - Pakete hochladen und ans Release hängen: `packaging/upload-release.sh <Version> [Dateien]`
   (Token aus `GITLAB_TOKEN` oder `~/.config/gitlab-token`, nie ins Repo). Ein Link gleichen
@@ -79,7 +82,8 @@ Voraussetzungen auf einem neuen Linux-Gerät:
 
 Release-Ablauf (so für 2.6.0 gemacht):
 1. Version an allen fünf Stellen erhöhen (siehe „Git und Releases“), im metainfo eine
-   `<release>`-Zeile ergänzen. `cargo build && cargo test`, `cd remote && cargo build`.
+   `<release>`-Zeile ergänzen, `cd remote && cargo update --offline -w`.
+   `cargo build && cargo test`, `cd remote && cargo build`.
 2. Commit auf `sync-und-tresor`, Tag `v<Version>`, beides pushen.
 3. `packaging/build-linux.sh`, danach `packaging/build-windows.sh` (nicht parallel – beide
    nutzen `target/`). Prüfen: Die Windows-Ausgabe meldet für Setup, `c-connect.exe` und
