@@ -107,6 +107,7 @@ function loginSummary(n) {
   if (n.type === 'web') { const w = webCredOf(n); return w ? `Füllt Zugang „${w.name}“ aus dem Tresor automatisch aus` : ''; }
   const e = effectiveCred(n);
   if (e) return `Anmeldung über Zugang „${e.cred.name}“` + (e.from ? ` (geerbt von Ordner „${e.from.name}“)` : '');
+  if (n.cred === 'none') return 'Keine Zugangsdaten gespeichert' + (['ssh', 'sftp'].includes(n.type) ? ' – Anmeldung mit SSH-Schlüssel bzw. Agent' : '');
   if (OwnPw.has(n)) return 'Eigenes Passwort in dieser Verbindung gespeichert';
   return '';
 }

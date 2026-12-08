@@ -832,6 +832,14 @@ fn web_trust(app: tauri::AppHandle, tab: String, pem: String, host: String, uri:
 // Start
 // --------------------------------------------------------------------------
 
+/// Lage der Ampelknöpfe unter macOS (logische Punkte). Gemessen: Oberkante der 14 pt hohen
+/// Knöpfe = y − 9, Mitte = y − 2; y = 28 → Mitte bei 26 = Mitte der 52 pt hohen Kopfleiste.
+/// Rechte Kante des grünen Knopfs bei x + 60 (→ Breite von `.wc-native` in style.css).
+#[cfg(target_os = "macos")]
+const TRAFFIC_X: f64 = 18.0;
+#[cfg(target_os = "macos")]
+const TRAFFIC_Y: f64 = 28.0;
+
 /// Fenster mit runden Ecken (nur Linux mit Compositor; sonst bleiben die Ecken eckig statt schwarz)
 static ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -886,7 +894,22 @@ fn main() {
             sync: Mutex::new(sync),
         })
         .setup(|app| {
-            let mut wb = tauri::window::WindowBuilder::new(app, "main")
+            // macOS: Ampelknöpfe senkrecht mittig in der Kopfleiste (52 pt hoch, --toolbar-h in
+            // style.css) statt oben angeheftet. Geht nur über die Fensterkonfiguration; tao setzt
+            // die Position nach Größenänderung, Vollbild usw. selbst wieder.
+            // Linux/Windows bleiben bei new() (from_config setzt dort andere Grundwerte).
+            #[cfg(target_os = "macos")]
+            let wb = {
+                let cfg = tauri::utils::config::WindowConfig {
+                    label: "main".into(),
+                    traffic_light_position: Some(tauri::utils::config::LogicalPosition { x: TRAFFIC_X, y: TRAFFIC_Y }),
+                    ..Default::default()
+                };
+                tauri::window::WindowBuilder::from_config(app, &cfg)?
+            };
+            #[cfg(not(target_os = "macos"))]
+            let wb = tauri::window::WindowBuilder::new(app, "main");
+            let mut wb = wb
                 .title("C-Connect")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(640.0, 420.0);

@@ -77,7 +77,8 @@ button, input, select, textarea, .node, .tab, .row, .popover .mi, .switch span, 
 #wc button:active { background: color-mix(in srgb, var(--fg) 25%, transparent); }
 #wc svg.i { width: 16px; height: 16px; stroke-width: 1.7; }
 body.blurred #wc button { opacity: .6; }
-.wc-native { width: 64px; }
+/* Platz für die Ampelknöpfe (macOS); ihre Lage steht in main.rs (TRAFFIC_X/Y) */
+.wc-native { width: 78px; }
 #resize > div { position: fixed; z-index: 300; }
 #resize [data-d=North] { top: 0; left: 8px; right: 8px; height: 4px; cursor: ns-resize; }
 #resize [data-d=South] { bottom: 0; left: 8px; right: 8px; height: 4px; cursor: ns-resize; }

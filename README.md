@@ -171,7 +171,9 @@ Domäne, Passwort, optional SSH-Schlüssel, Notiz). Ein Zugang wird ausgewählt
 * **in einem Ordner** (*Zugangsdaten für enthaltene Verbindungen*): alle Verbindungen darunter,
   die „Vom Ordner erben“ eingestellt haben (Standard), melden sich damit an – auch in
   Unterordnern. Ein Unterordner kann „Keiner – Vererbung hier unterbrechen“ wählen, eine
-  Verbindung „Eigene Angaben (nicht erben)“.
+  Verbindung „Eigene Angaben (nicht erben)“ oder **„Keine Zugangsdaten“**: Dann erbt sie nichts
+  und speichert kein Passwort (ein vorhandenes wird beim Speichern gelöscht) – gedacht für SSH
+  mit Schlüssel oder Agent. Verlangt der Server doch ein Passwort, fragt C-Connect beim Verbinden.
 
 Ohne geerbten Zugang gelten wie bisher Benutzer und Passwort der Verbindung. Hat eine Verbindung ein eigenes
 Passwort gespeichert, zeigt der Baum ein Schlüssel-Symbol und die Übersicht „Eigenes Passwort in

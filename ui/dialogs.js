@@ -198,7 +198,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   function fillCredSel() {
     clear(credSel).append(...(isFolder
       ? [['', `Vom übergeordneten Ordner übernehmen${inhText ? ': ' + inhText : ' (dort ist keiner festgelegt)'}`], ['none', 'Keiner – Vererbung hier unterbrechen']]
-      : [['inherit', inhText ? `Vom Ordner erben: ${inhText}` : 'Vom Ordner erben (keiner festgelegt → eigene Angaben unten)'], ['own', 'Eigene Angaben (nicht erben)']]
+      : [['inherit', inhText ? `Vom Ordner erben: ${inhText}` : 'Vom Ordner erben (keiner festgelegt → eigene Angaben unten)'], ['own', 'Eigene Angaben (nicht erben)'], ['none', 'Keine Zugangsdaten (z. B. nur SSH-Schlüssel)']]
     ).map(([v, l]) => h('option', {value: v}, l)));
     if (credentials().length) credSel.append(h('optgroup', {label: 'Zugänge aus dem Tresor'},
       ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`))));
@@ -219,7 +219,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   const credInfo = row('Anmeldung über Zugang', ' ');
   function currentCred() {   // wirksamer Zugang mit der Auswahl im Dialog
     if (isFolder) return null;
-    if (credValue === 'own') return null;
+    if (credValue === 'own' || credValue === 'none') return null;
     if (credValue === 'inherit') return inh;
     const c = credById(credValue); return c ? {cred: c, from: null} : null;
   }
@@ -472,12 +472,19 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       `${cc.cred.user ? 'Benutzer „' + cc.cred.user + '“' : 'Benutzer dieser Verbindung'}, Passwort${cc.cred.hasKey && ['ssh', 'sftp'].includes(k) ? ' und SSH-Schlüssel' : ''} aus dem Zugang` +
       (cc.from ? ` – geerbt von Ordner „${cc.from.name}“` : '') + '. Ändern unter Passworttresor › Zugänge.';
     const useCred = !!cc;
+    // „Keine Zugangsdaten“: nichts erben, kein Passwort speichern; Benutzer bleibt (SSH braucht ihn)
+    const noCred = credValue === 'none';
     hostRow.querySelector('.t').textContent = tv ? 'TeamViewer-ID' : web ? 'Adresse (z. B. https://192.168.1.10:8006)' : 'Host oder IP';
     portRow.classList.toggle('hidden', tv || web);
     userRow.classList.toggle('hidden', tv || (useCred && !!cc.cred.user));
-    pwRow.classList.toggle('hidden', useCred);
-    if (useCred) forgetRow.classList.add('hidden'); else if (hasPw) forgetRow.classList.remove('hidden');
+    pwRow.classList.toggle('hidden', useCred || noCred);
+    if (useCred || noCred) forgetRow.classList.add('hidden'); else if (hasPw) forgetRow.classList.remove('hidden');
     credDesc.classList.toggle('hidden', useCred);
+    credDesc.textContent = noCred
+      ? (['ssh', 'sftp'].includes(k) ? 'Es wird kein Passwort gespeichert oder geerbt. Angemeldet wird mit dem SSH-Schlüssel bzw. Agent (unten unter „SSH-Schlüssel“); verlangt der Server doch ein Passwort, fragt C-Connect beim Verbinden danach.'
+        : 'Es wird kein Passwort gespeichert oder geerbt; verlangt der Server eines, fragt C-Connect beim Verbinden danach (sofern das Protokoll das zulässt).')
+        + (hasPw ? ' Das bisher gespeicherte Passwort wird beim Speichern gelöscht.' : '')
+      : hasPw ? 'Ein eigenes Passwort ist gespeichert. Leer lassen, um es zu behalten.' : '';
     userRow.querySelector('.t').textContent = k === 'vnc' ? 'Benutzer (meist leer)' : web ? 'Benutzer (wird beim Anmelden eingetragen, optional)' : 'Benutzer';
     domainRow.classList.toggle('hidden', k !== 'rdp' || (useCred && !!cc.cred.domain));
     loginGroup.classList.toggle('hidden', web || shell);
@@ -526,7 +533,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   if (editing && !isFolder) {
     withUnlock(() => invoke('secret_has', {id: d.id})).then(has => {
       hasPw = has;
-      if (has) { credDesc.textContent = 'Ein eigenes Passwort ist gespeichert. Leer lassen, um es zu behalten.'; if (!currentCred()) forgetRow.classList.remove('hidden'); }
+      if (has) update();
     }).catch(() => {});
   }
   update(); renderLook();
@@ -586,8 +593,10 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
     for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', 'command', 'cwd', ...TERM_KEYS].includes(key)) result[key] = v;
-    const ownLogin = k !== 'web' && !currentCred();
-    try { await onSave(result, ownLogin ? pw.value : '', forget.checked && ownLogin); }
+    const ownLogin = k !== 'web' && !currentCred() && credValue !== 'none';
+    // „Keine Zugangsdaten“: ein bisher gespeichertes eigenes Passwort entfernen
+    const dropPw = credValue === 'none' && hasPw;
+    try { await onSave(result, ownLogin ? pw.value : '', (forget.checked && ownLogin) || dropPw); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
   }}]});
 }

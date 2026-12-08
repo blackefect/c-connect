@@ -337,7 +337,8 @@ function sameWebHost(a, b) {
 // Zugänge stehen in S.data.credentials ({id, name, user, domain, note, hasKey}),
 // Passwort/Schlüssel im Speicher für Zugangsdaten unter „cred:<id>“ bzw. „key:cred:<id>“.
 // Ordner: cred = undefined (vom übergeordneten Ordner übernehmen) | 'none' (Vererbung unterbrechen) | <id>.
-// Verbindung: cred = undefined/'inherit' (vom Ordner erben, sonst eigene Angaben) | 'own' | <id>.
+// Verbindung: cred = undefined/'inherit' (vom Ordner erben, sonst eigene Angaben) | 'own'
+// | 'none' (keine Zugangsdaten: nichts erben, kein Passwort – z. B. nur SSH-Schlüssel) | <id>.
 function credentials() { return (S.data && S.data.credentials) || []; }
 function credById(id) { return credentials().find(c => c.id === id) || null; }
 function ancestors(target) {   // Ordner oberhalb, nächster zuerst (ohne Wurzel)
@@ -361,7 +362,7 @@ function credFromFolders(folders) {
 function inheritedCred(node, parent) { return credFromFolders(parent ? (parent === S.data ? [] : [parent, ...ancestors(parent)]) : ancestors(node)); }
 function effectiveCred(conn) {
   // Web-Oberflächen erben keine Zugänge; sie füllen nur einen ausdrücklich gewählten aus (webCredOf)
-  if (!conn || ['folder', 'web', 'shell'].includes(conn.type) || conn.cred === 'own') return null;
+  if (!conn || ['folder', 'web', 'shell'].includes(conn.type) || conn.cred === 'own' || conn.cred === 'none') return null;
   if (conn.cred && conn.cred !== 'inherit') { const c = credById(conn.cred); return c ? {cred: c, from: null} : null; }
   return inheritedCred(conn);
 }

@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.2`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.3`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
@@ -122,6 +122,9 @@ ab 2.6.0 als `C-Connect_<Ver>_universal.dmg` (~16 MB) vom Mac aus direkt hochgel
   = dpi/96) und passt das Bild per `display.scale()` ein; Breite muss gerade sein. Den Mauszeiger
   liefert der Server ebenfalls in Desktop-Pixeln: `GuacTab.applyCursor()` skaliert ihn mit dem
   Bildmaßstab und gibt ihn per `image-set(… 2x)` aus (Hotspot in CSS-Punkten).
+- Ampelknöpfe senkrecht mittig in der Kopfleiste: `TRAFFIC_X/Y` in main.rs, gesetzt über
+  `WindowBuilder::from_config` (nur macOS; Tauris `WindowBuilder` hat keine eigene Methode dafür).
+  Gemessen: Knopfmitte = y − 2 pt. Platzhalter `.wc-native` (78 px) muss zur Breite passen.
 - Startbildschirm (`#splash` in index.html, Logo inline als SVG): mindestens ~1,2 s ab Seitenstart,
   blendet nach `init()` aus (`hideSplash()`).
 - Hochladen vom Mac (2.6.0): `--upload` braucht das Token in `~/.config/gitlab-token` (prüft das
