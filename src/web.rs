@@ -524,13 +524,42 @@ pub fn edge_watch(app: &tauri::AppHandle, on: bool) {
 fn at_edge(app: &tauri::AppHandle) -> Option<bool> {
     let win = app.get_window("main")?;
     if !win.is_focused().ok()? || win.is_minimized().ok()? { return Some(false); }
+    let scale = win.scale_factor().ok()?;
+    let s = win.inner_size().ok()?;
+    let (w, h) = (s.width as f64 / scale, s.height as f64 / scale);
+    let (x, y) = pointer_in_window(app, &win, scale)?;
+    Some(x >= -1.0 && x <= EDGE_PX && y >= 0.0 && y <= h && w > 0.0)
+}
+
+/// Mausposition relativ zum Fensterinhalt in logischen Punkten
+#[cfg(not(target_os = "linux"))]
+fn pointer_in_window(_app: &tauri::AppHandle, win: &tauri::Window, scale: f64) -> Option<(f64, f64)> {
     let c = win.cursor_position().ok()?;
     let p = win.inner_position().ok()?;
-    let s = win.inner_size().ok()?;
-    let scale = win.scale_factor().ok()?;
-    let (x, y) = ((c.x - p.x as f64) / scale, (c.y - p.y as f64) / scale);
-    let (w, h) = (s.width as f64 / scale, s.height as f64 / scale);
-    Some(x >= -1.0 && x <= EDGE_PX && y >= 0.0 && y <= h && w > 0.0)
+    Some(((c.x - p.x as f64) / scale, (c.y - p.y as f64) / scale))
+}
+
+/// Linux: tao liefert unter Wayland keine Mausposition (immer 0,0). GDK kennt aber die Position
+/// relativ zum eigenen Fenster – unter X11 und Wayland, auch über der Kind-Webansicht.
+#[cfg(target_os = "linux")]
+fn pointer_in_window(app: &tauri::AppHandle, win: &tauri::Window, _scale: f64) -> Option<(f64, f64)> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = win.clone();
+    app.run_on_main_thread(move || {
+        use gtk::prelude::*;
+        let pos = (|| {
+            let gw = w.gtk_window().ok()?;
+            let gdk_win = gw.window()?;
+            let pointer = gdk_win.display().default_seat()?.pointer()?;
+            let (_, x, y, _) = gdk_win.device_position_double(&pointer);
+            // Ursprung des Fensterinhalts (ohne Schatten/Ränder der Dekoration)
+            let child = gw.child()?;
+            let a = child.allocation();
+            Some((x - a.x() as f64, y - a.y() as f64))
+        })();
+        let _ = tx.send(pos);
+    }).ok()?;
+    rx.recv_timeout(std::time::Duration::from_millis(500)).ok()?
 }
 
 // --------------------------------------------------------------------------
@@ -538,27 +567,96 @@ fn at_edge(app: &tauri::AppHandle) -> Option<bool> {
 // --------------------------------------------------------------------------
 // Die native Webansicht liegt immer über der Oberfläche. Damit die Seitenleiste die Seite
 // überdecken kann, statt sie zu verschieben, zeigt die Oberfläche währenddessen ein Bild der
-// Seite und blendet die echte Ansicht aus. Bisher nur unter macOS; sonst Fehler → die Seite
-// rückt wie bisher neben die Seitenleiste.
+// Seite und blendet die echte Ansicht aus. macOS: WKWebView, Linux: WebKitGTK, Windows: WebView2.
+// Schlägt das Bild fehl, rückt die Seite wie früher neben die Seitenleiste.
 
 pub async fn snapshot(app: &tauri::AppHandle, tab: &str) -> Result<String, String> {
     let wv = app.get_webview(&label(tab)).ok_or("Web-Tab nicht gefunden")?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
+    let tx = std::sync::Mutex::new(Some(tx));
+    let done = move |jpg: Option<Vec<u8>>| { if let Some(tx) = tx.lock().unwrap().take() { let _ = tx.send(jpg); } };
     #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<u8>>>();
-        let tx = std::sync::Mutex::new(Some(tx));
-        wv.with_webview(move |pv| mac_snap::take(pv.inner(), move |jpg| {
-            if let Some(tx) = tx.lock().unwrap().take() { let _ = tx.send(jpg); }
-        })).map_err(|e| e.to_string())?;
-        let jpg = tokio::time::timeout(std::time::Duration::from_secs(2), rx).await
-            .map_err(|_| "Zeitüberschreitung")?.map_err(|_| "abgebrochen")?.ok_or("kein Bild")?;
-        use base64::Engine;
-        Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
+    wv.with_webview(move |pv| mac_snap::take(pv.inner(), done)).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    wv.with_webview(move |pv| linux_snap::take(&pv.inner(), done)).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    wv.with_webview(move |pv| win_snap::take(&pv.controller(), done)).map_err(|e| e.to_string())?;
+    let jpg = tokio::time::timeout(std::time::Duration::from_secs(2), rx).await
+        .map_err(|_| "Zeitüberschreitung")?.map_err(|_| "abgebrochen")?.ok_or("kein Bild")?;
+    use base64::Engine;
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
+}
+
+#[cfg(target_os = "linux")]
+mod linux_snap {
+    use gtk::{cairo, gdk};
+    use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
+
+    /// Sichtbarer Teil der Seite als JPEG; `done` läuft im Hauptthread (bei Fehlern mit None)
+    pub fn take(view: &webkit2gtk::WebView, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        view.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, None::<&webkit2gtk::gio::Cancellable>, move |r| {
+            done(r.ok().and_then(|surface| to_jpeg(&surface)));
+        });
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = wv;
-        Err("auf diesem System nicht unterstützt".into())
+
+    fn to_jpeg(surface: &cairo::Surface) -> Option<Vec<u8>> {
+        let src = cairo::ImageSurface::try_from(surface.clone()).ok()?;
+        let (w, h) = (src.width(), src.height());
+        if w <= 0 || h <= 0 { return None; }
+        // Auf eine Fläche ohne Alphakanal malen: gdk-pixbuf speichert RGBA-Bilder sonst als
+        // Graustufen-JPEG.
+        let rgb = cairo::ImageSurface::create(cairo::Format::Rgb24, w, h).ok()?;
+        {
+            let cr = cairo::Context::new(&rgb).ok()?;
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            cr.paint().ok()?;
+            cr.set_source_surface(&src, 0.0, 0.0).ok()?;
+            cr.paint().ok()?;
+        }
+        rgb.flush();
+        let pb = gdk::pixbuf_get_from_surface(&rgb, 0, 0, w, h)?;
+        pb.save_to_bufferv("jpeg", &[("quality", "88")]).ok()
+    }
+}
+
+#[cfg(windows)]
+mod win_snap {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Controller, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG};
+    use windows::Win32::System::Com::{IStream, STREAM_SEEK_END, STREAM_SEEK_SET};
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+
+    /// Sichtbarer Teil der Seite als JPEG (WebView2 CapturePreview); `done` läuft im Hauptthread
+    pub fn take(controller: &ICoreWebView2Controller, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        let done = std::cell::RefCell::new(Some(done));
+        let finish = move |v: Option<Vec<u8>>| { if let Some(f) = done.borrow_mut().take() { f(v) } };
+        let finish = std::rc::Rc::new(finish);
+        let started = (|| unsafe {
+            let wv = controller.CoreWebView2().ok()?;
+            let stream: IStream = SHCreateMemStream(None)?;
+            let s2 = stream.clone();
+            let f2 = finish.clone();
+            let handler = CapturePreviewCompletedHandler::create(Box::new(move |res| {
+                f2(if res.is_ok() { read_all(&s2) } else { None });
+                Ok(())
+            }));
+            wv.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, &stream, &handler).ok()
+        })();
+        if started.is_none() { finish(None); }
+    }
+
+    unsafe fn read_all(stream: &IStream) -> Option<Vec<u8>> {
+        unsafe {
+            let mut len = 0u64;
+            stream.Seek(0, STREAM_SEEK_END, Some(&mut len)).ok()?;
+            stream.Seek(0, STREAM_SEEK_SET, None).ok()?;
+            if len == 0 || len > 64 * 1024 * 1024 { return None; }
+            let mut buf = vec![0u8; len as usize];
+            let mut read = 0u32;
+            stream.Read(buf.as_mut_ptr() as *mut _, len as u32, Some(&mut read)).ok().ok()?;
+            buf.truncate(read as usize);
+            Some(buf)
+        }
     }
 }
 
@@ -577,8 +675,9 @@ mod mac_snap {
     }
 
     /// WKWebView-Inhalt als JPEG; `done` läuft im Hauptthread (auch bei Fehlern, dann mit None)
-    pub fn take(webview: *mut c_void, done: impl Fn(Option<Vec<u8>>) + 'static) {
-        let block = RcBlock::new(move |img: Id, _err: Id| done(unsafe { to_jpeg(img) }));
+    pub fn take(webview: *mut c_void, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        let done = std::cell::Cell::new(Some(done));
+        let block = RcBlock::new(move |img: Id, _err: Id| if let Some(f) = done.take() { f(unsafe { to_jpeg(img) }) });
         unsafe {
             let f: unsafe extern "C" fn(Id, Sel, Id, &block2::Block<dyn Fn(Id, Id)>) = msg();
             f(webview as Id, sel!(takeSnapshotWithConfiguration:completionHandler:), std::ptr::null_mut(), &block);

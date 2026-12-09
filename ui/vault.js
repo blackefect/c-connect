@@ -3,10 +3,10 @@
 
 // ---------- Zugänge (Credentials) ----------
 // Dialog zum Anlegen/Bearbeiten eines Zugangs. Liefert den gespeicherten Zugang oder null.
-async function credentialDialog(cred) {
+async function credentialDialog(cred, {folder} = {}) {
   if (S.vault.backend === 'vault' && !S.vault.unlocked && !await unlockVault()) return null;
   const editing = !!cred;
-  const c = editing ? Object.assign({}, cred) : {id: uid(), name: '', user: ''};
+  const c = editing ? Object.assign({}, cred) : {id: uid(), name: '', user: '', folder: credFolderById(folder) ? folder : undefined};
   const sid = 'cred:' + c.id;
   let hasPw = false, keyInfo = {has: false};
   const name = h('input', {value: c.name || '', placeholder: 'z. B. „Admin Rechenzentrum“'});
@@ -18,6 +18,9 @@ async function credentialDialog(cred) {
   const forgetRow = row('Gespeichertes Passwort löschen', null, h('label', {class: 'switch'}, forget, h('span')));
   forgetRow.classList.add('hidden');
   const note = h('textarea', {rows: 2, value: c.note || '', placeholder: 'Notiz (optional, nicht verschlüsselt)'});
+  const folderSel = h('select', {}, h('option', {value: ''}, 'Kein Ordner (oberste Ebene)'),
+    ...credFolderTree().map(({folder: f, depth}) => h('option', {value: f.id}, '\u2003'.repeat(depth) + f.name)));
+  folderSel.value = credFolderById(c.folder) ? c.folder : '';
   const keyRow = row('SSH-Schlüssel', 'Kein Schlüssel gespeichert');
   const keyBtns = h('div', {class: 'row', style: {flexWrap: 'wrap', gap: '6px'}});
   const label = () => name.value.trim() || 'Zugang';
@@ -37,7 +40,8 @@ async function credentialDialog(cred) {
 
   const body = h('div', {},
     group(null, 'Ein Zugang lässt sich in Verbindungen und Ordnern auswählen. Ändert sich das Passwort, gilt es sofort überall.',
-      row('Name', null, name), row('Benutzer', null, user), row('Domäne', null, domain),
+      row('Name', null, name), credFolders().length ? row('Ordner', null, folderSel) : null,
+      row('Benutzer', null, user), row('Domäne', null, domain),
       row('Passwort', null, h('div', {style: {display: 'grid', gap: '6px', flex: 1}}, pw, h('label', {class: 'vm-check'}, show, 'Eingabe anzeigen'))),
       forgetRow),
     group('SSH-Schlüssel (optional)', 'Wird für SSH/SFTP statt der Schlüsseleinstellung der Verbindung verwendet.', keyRow, keyBtns),
@@ -47,7 +51,7 @@ async function credentialDialog(cred) {
     buttons: [{label: 'Abbrechen', value: null}, {label: 'Speichern', kind: 'suggested', default: true, action: async () => {
       const nm = name.value.trim();
       if (!nm) { name.classList.add('error'); toast('Bitte einen Namen eingeben'); return false; }
-      Object.assign(c, {name: nm, user: user.value.trim(), domain: domain.value.trim() || undefined, note: note.value.trim() || undefined, hasKey: !!keyInfo.has || undefined});
+      Object.assign(c, {name: nm, folder: folderSel.value || undefined, user: user.value.trim(), domain: domain.value.trim() || undefined, note: note.value.trim() || undefined, hasKey: !!keyInfo.has || undefined});
       try {
         if (forget.checked) await withUnlock(() => invoke('secret_clear', {id: sid}));
         if (pw.value) await withUnlock(() => invoke('secret_set', {id: sid, label: `Zugang: ${nm}`, value: pw.value}));
@@ -75,6 +79,58 @@ async function deleteCredential(cred) {
   S.data.credentials = credentials().filter(c => c.id !== cred.id);
   await saveData(); renderTree(); updateOverview();
   return true;
+}
+
+// ---------- Ordner für Zugänge ----------
+async function credFolderDialog(folder, parent) {
+  const name = await promptBox(folder ? 'Ordner umbenennen' : parent ? `Unterordner in „${credFolderById(parent).name}“` : 'Neuer Ordner',
+    'Ordner dienen nur der Übersicht im Passworttresor; Verbindungen wählen Zugänge weiterhin einzeln aus.',
+    {value: folder ? folder.name : '', placeholder: 'z. B. „Kunden“ oder „Netzwerk“', okLabel: folder ? 'Umbenennen' : 'Anlegen'});
+  if (name === null || !name.trim()) return null;
+  if (folder) folder.name = name.trim();
+  else {
+    folder = {id: uid(), name: name.trim(), parent: credFolderById(parent) ? parent : undefined};
+    S.data.credFolders = [...credFolders(), folder];
+  }
+  await saveData();
+  return folder;
+}
+// Ordner löschen: Zugänge und Unterordner rücken eine Ebene nach oben
+async function deleteCredFolder(folder) {
+  const creds = credentials().filter(c => c.folder === folder.id);
+  const subs = credFolders().filter(f => f.parent === folder.id);
+  const what = [creds.length && `${creds.length} Zugang/Zugänge`, subs.length && `${subs.length} Unterordner`].filter(Boolean).join(' und ');
+  if (!await confirmBox(`Ordner „${folder.name}“ löschen?`, what
+    ? `${what} bleiben erhalten und wandern ${folder.parent ? `in „${credFolderPath(folder.parent)}“` : 'auf die oberste Ebene'}.`
+    : 'Der Ordner ist leer.', 'Löschen', true)) return false;
+  for (const c of creds) { if (folder.parent) c.folder = folder.parent; else delete c.folder; }
+  for (const f of subs) { if (folder.parent) f.parent = folder.parent; else delete f.parent; }
+  S.data.credFolders = credFolders().filter(f => f.id !== folder.id);
+  await saveData();
+  return true;
+}
+// Zugang oder Ordner verschieben (Ziel '' = oberste Ebene)
+async function moveCredItem(item, isFolder, target) {
+  target = target || undefined;
+  if (isFolder) {
+    for (let f = credFolderById(target); f; f = credFolderById(f.parent)) if (f.id === item.id) { toast('Ein Ordner kann nicht in sich selbst verschoben werden'); return false; }
+    if (item.parent === target) return false;
+    if (target) item.parent = target; else delete item.parent;
+  } else {
+    if (item.folder === target) return false;
+    if (target) item.folder = target; else delete item.folder;
+  }
+  await saveData();
+  return true;
+}
+function credMoveMenu(anchor, item, isFolder, done) {
+  const cur = isFolder ? item.parent : item.folder;
+  popupMenu(anchor, [
+    {label: 'Oberste Ebene' + (credFolderById(cur) ? '' : ' (aktuell)'), icon: 'home', action: async () => { if (await moveCredItem(item, isFolder, '')) done(); }},
+    ...credFolderTree().filter(({folder: f}) => !(isFolder && f.id === item.id)).map(({folder: f, depth}) => ({
+      label: '\u2003'.repeat(depth) + f.name + (f.id === cur ? ' (aktuell)' : ''), icon: 'folder',
+      action: async () => { if (await moveCredItem(item, isFolder, f.id)) done(); }})),
+  ]);
 }
 
 // ---------- Tresorverwaltung ----------
@@ -106,6 +162,9 @@ async function openVaultManager() {
   let credState = {};     // id → {pw, key}
   const revealed = new Map();
   const timers = [];
+  let dragItem = null;    // gezogener Zugang/Ordner
+  let collapsed;          // zugeklappte Tresorordner (rechnerspezifisch)
+  try { collapsed = new Set(JSON.parse(localStorage.getItem('vm.credFoldersClosed') || '[]')); } catch { collapsed = new Set(); }
 
   const m = openModal({title: 'Passworttresor', cls: 'wide vault-manager', body,
     onClose: () => { vaultManager = null; timers.forEach(t => { clearTimeout(t); clearInterval(t); }); document.removeEventListener('vaultchange', onVault); }});
@@ -192,35 +251,93 @@ async function openVaultManager() {
     return names.join(' › ');
   }
 
+  function credRow(c, depth) {
+    const st = credState[c.id] || {};
+    const shown = revealed.get('cred:' + c.id);
+    const n = credUsers(c.id).length;
+    const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
+    const r = h('div', {class: 'row vm-row', draggable: 'true', style: {paddingLeft: `${14 + depth * 22}px`}},
+      h('span', {class: 'vm-credico'}, ico('key')),
+      h('div', {class: 'label'},
+        h('div', {class: 't'}, c.name),
+        h('div', {class: 's'}, [c.user ? `Benutzer: ${c.user}` : 'ohne Benutzer', c.domain ? `Domäne: ${c.domain}` : null,
+          n ? `direkt verwendet von ${n} Ordner/Verbindung${n === 1 ? '' : 'en'}` : 'noch nicht zugeordnet', c.note || null].filter(Boolean).join(' · ')),
+        h('div', {class: 'vm-badges'},
+          st.pw ? h('span', {class: 'vm-badge on'}, 'Passwort') : h('span', {class: 'vm-badge'}, 'kein Passwort'),
+          st.key ? h('span', {class: 'vm-badge on'}, 'SSH-Schlüssel') : null),
+        shown !== undefined ? h('div', {class: 'vm-secret'}, h('code', {}, shown || '(leer)')) : null),
+      st.pw ? b('eye', shown !== undefined ? 'Passwort verbergen' : 'Passwort anzeigen', () => revealId('cred:' + c.id)) : null,
+      st.pw ? b('copy', 'Passwort kopieren (wird nach 45 s aus der Zwischenablage gelöscht)', () => copyId('cred:' + c.id)) : null,
+      b('edit', 'Bearbeiten', async () => { if (await credentialDialog(c)) load(); }),
+      b('dots', 'Weitere Aktionen', ev => { const a = ev.currentTarget; popupMenu(a, [
+        credFolders().length ? {label: 'Verschieben nach …', icon: 'folder', action: () => credMoveMenu(a, c, false, render)} : null,
+        {label: 'Zugang löschen', icon: 'trash', action: async () => { if (await deleteCredential(c)) load(); }},
+      ].filter(Boolean)); }));
+    r.addEventListener('dragstart', ev => { dragItem = {item: c, isFolder: false}; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', c.id); });
+    r.addEventListener('dragend', () => { dragItem = null; });
+    return r;
+  }
+  function folderRow(f, depth, count) {
+    const open = !collapsed.has(f.id);
+    const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: ev => { ev.stopPropagation(); fn(ev); }}, ico(icon));
+    const r = h('div', {class: 'row vm-row vm-folder' + (open ? ' open' : ''), draggable: 'true', style: {paddingLeft: `${14 + depth * 22}px`},
+      onclick: () => { open ? collapsed.add(f.id) : collapsed.delete(f.id); saveCollapsed(); render(); }},
+      h('span', {class: 'vm-chev'}, ico('chevron')),
+      h('span', {class: 'vm-credico vm-foldico'}, ico('folder')),
+      h('div', {class: 'label'}, h('div', {class: 't'}, f.name), h('div', {class: 's'}, count === 1 ? '1 Zugang' : `${count} Zugänge`)),
+      b('plus', 'Neuer Zugang in diesem Ordner', async () => { if (await credentialDialog(null, {folder: f.id})) { collapsed.delete(f.id); saveCollapsed(); load(); } }),
+      b('dots', 'Ordneraktionen', ev => { const a = ev.currentTarget; popupMenu(a, [
+        {label: 'Unterordner anlegen …', icon: 'folderplus', action: async () => { if (await credFolderDialog(null, f.id)) { collapsed.delete(f.id); saveCollapsed(); render(); } }},
+        {label: 'Umbenennen …', icon: 'edit', action: async () => { if (await credFolderDialog(f)) render(); }},
+        {label: 'Verschieben nach …', icon: 'folder', action: () => credMoveMenu(a, f, true, render)},
+        '-',
+        {label: 'Ordner löschen', icon: 'trash', action: async () => { if (await deleteCredFolder(f)) render(); }},
+      ]); }));
+    r.addEventListener('dragstart', ev => { dragItem = {item: f, isFolder: true}; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', f.id); });
+    r.addEventListener('dragend', () => { dragItem = null; });
+    dropTarget(r, f.id);
+    return r;
+  }
+  function dropTarget(el, folderId) {
+    el.addEventListener('dragover', ev => { if (!dragItem) return; ev.preventDefault(); ev.stopPropagation(); el.classList.add('drop'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drop'));
+    el.addEventListener('drop', async ev => {
+      ev.preventDefault(); ev.stopPropagation(); el.classList.remove('drop');
+      const d = dragItem; dragItem = null;
+      if (d && await moveCredItem(d.item, d.isFolder, folderId)) { if (folderId) collapsed.delete(folderId); saveCollapsed(); render(); }
+    });
+  }
+  function saveCollapsed() { localStorage.setItem('vm.credFoldersClosed', JSON.stringify([...collapsed])); }
+
   function renderCreds() {
     const q = search.value.trim().toLowerCase();
-    const creds = credentials().filter(c => !q || [c.name, c.user, c.note].some(x => (x || '').toLowerCase().includes(q)));
-    const b = (icon, title, fn) => h('button', {class: 'icon', title, onclick: fn}, ico(icon));
-    const rows = creds.map(c => {
-      const st = credState[c.id] || {};
-      const shown = revealed.get('cred:' + c.id);
-      const n = credUsers(c.id).length;
-      return h('div', {class: 'row vm-row'},
-        h('span', {class: 'vm-credico'}, ico('key')),
-        h('div', {class: 'label'},
-          h('div', {class: 't'}, c.name),
-          h('div', {class: 's'}, [c.user ? `Benutzer: ${c.user}` : 'ohne Benutzer', c.domain ? `Domäne: ${c.domain}` : null,
-            n ? `direkt verwendet von ${n} Ordner/Verbindung${n === 1 ? '' : 'en'}` : 'noch nicht zugeordnet', c.note || null].filter(Boolean).join(' · ')),
-          h('div', {class: 'vm-badges'},
-            st.pw ? h('span', {class: 'vm-badge on'}, 'Passwort') : h('span', {class: 'vm-badge'}, 'kein Passwort'),
-            st.key ? h('span', {class: 'vm-badge on'}, 'SSH-Schlüssel') : null),
-          shown !== undefined ? h('div', {class: 'vm-secret'}, h('code', {}, shown || '(leer)')) : null),
-        st.pw ? b('eye', shown !== undefined ? 'Passwort verbergen' : 'Passwort anzeigen', () => revealId('cred:' + c.id)) : null,
-        st.pw ? b('copy', 'Passwort kopieren (wird nach 45 s aus der Zwischenablage gelöscht)', () => copyId('cred:' + c.id)) : null,
-        b('edit', 'Bearbeiten', async () => { if (await credentialDialog(c)) load(); }),
-        b('trash', 'Zugang löschen', async () => { if (await deleteCredential(c)) load(); }));
-    });
+    const match = c => !q || [c.name, c.user, c.note, credFolderPath(c.folder)].some(x => (x || '').toLowerCase().includes(q));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+    const inFolder = id => credentials().filter(c => (credFolderById(c.folder) ? c.folder : undefined) === id && match(c)).sort(byName);
+    const tree = credFolderTree();
+    // Anzahl passender Zugänge je Ordner einschließlich Unterordnern
+    const count = id => inFolder(id).length + tree.filter(t => t.folder.parent === id).reduce((n, t) => n + count(t.folder.id), 0);
+    const rows = [];
+    (function rec(parent, depth) {
+      for (const {folder: f} of tree.filter(t => (credFolderById(t.folder.parent) ? t.folder.parent : undefined) === parent)) {
+        const n = count(f.id);
+        if (q && !n && !f.name.toLowerCase().includes(q)) continue;
+        rows.push(folderRow(f, depth, n));
+        if (!collapsed.has(f.id) || q) rec(f.id, depth + 1);
+      }
+      rows.push(...inFolder(parent).map(c => credRow(c, depth)));
+    })(undefined, 0);
+    const listEl = rows.length ? h('div', {class: 'rows'}, ...rows)
+      : h('div', {class: 'vm-empty', style: {padding: '10px'}}, q ? 'Kein Zugang passt zur Suche.' : 'Noch keine Zugänge angelegt.');
     clear(credList).append(h('div', {class: 'group', style: {margin: 0}},
       h('div', {class: 'vm-head'}, h('h3', {}, 'Zugänge'),
+        h('button', {onclick: async () => { if (await credFolderDialog(null)) render(); }}, ico('folderplus'), ' Neuer Ordner'),
         h('button', {class: 'suggested', onclick: async () => { if (await credentialDialog(null)) load(); }}, ico('plus'), ' Neuer Zugang')),
-      h('p', {class: 'desc'}, 'Gespeicherte Anmeldedaten, die du in Verbindungen und Ordnern auswählen kannst – Ordner vererben sie an alles darunter.'),
-      rows.length ? h('div', {class: 'rows'}, ...rows)
-        : h('div', {class: 'vm-empty', style: {padding: '10px'}}, q ? 'Kein Zugang passt zur Suche.' : 'Noch keine Zugänge angelegt.')));
+      h('p', {class: 'desc'}, 'Gespeicherte Anmeldedaten, die du in Verbindungen und Ordnern auswählen kannst – Ordner der Seitenleiste vererben sie an alles darunter. ' +
+        'Ordner hier im Tresor dienen nur der Übersicht; Zugänge lassen sich per Ziehen oder über „…“ verschieben.'),
+      listEl));
+    // Ablegen auf freier Fläche der Liste = oberste Ebene
+    dropTarget(credList.querySelector('.vm-head'), '');
   }
 
   function render() {

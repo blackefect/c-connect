@@ -687,10 +687,10 @@ class WebTab extends Tab {
   rect() {
     const r = this.host.getBoundingClientRect();
     // Die Webseite ist eine eigene, native Ansicht und liegt immer über der Oberfläche.
-    // macOS: Sie füllt den Tab ganz aus; den linken Rand überwacht web_edge, die ausgeklappte
-    // Seitenleiste überdeckt ein Bild der Seite (freeze).
-    // Sonst: links einen Streifen frei lassen (dort erreicht die Maus den Rand-Auslöser), bei
-    // ausgeklappter Seitenleiste rückt die Seite neben sie.
+    // Normalfall (alle Systeme): Sie füllt den Tab ganz aus; den linken Rand überwacht web_edge,
+    // die ausgeklappte Seitenleiste überdeckt ein Bild der Seite (freeze).
+    // Rückfall, wenn kein Bild möglich ist: links einen Streifen frei lassen (dort erreicht die
+    // Maus den Rand-Auslöser), bei ausgeklappter Seitenleiste rückt die Seite neben sie.
     let left = r.left;
     if (S.settings.autohide && !webOverlap() && !document.body.classList.contains('immersive')) {
       const open = document.body.classList.contains('side-open');
@@ -703,8 +703,16 @@ class WebTab extends Tab {
     if (!webOverlap() || !this.opened || this.statusShown || this.frozen || !this.active()) return;
     this.frozen = true;
     let img = null;
-    try { img = await invoke('web_snapshot', {tab: this.id}); } catch {}
+    let err = null;
+    try { img = await invoke('web_snapshot', {tab: this.id}); } catch (e) { err = e; }
     if (!this.frozen) return;   // inzwischen wieder eingeklappt
+    if (!img && S.platform !== 'macos') {
+      // Kein Bild (z. B. ältere WebView2/WebKitGTK): für diese Sitzung wie früher – Seite rückt zur Seite
+      webOverlapOff = true; this.frozen = false;
+      invoke('ui_log', {msg: 'Web-Standbild nicht möglich, Seitenleiste verschiebt die Seite: ' + err}).catch(() => {});
+      webEdgeWatch(); this.syncVisible(); this.sendBounds();
+      return;
+    }
     if (img) this.host.style.backgroundImage = `url("${img}")`;
     this.syncVisible();
   }
@@ -743,9 +751,9 @@ class WebTab extends Tab {
   fillMenu(anchor) {
     if (!this.opened || this.statusShown) { toast('Die Seite ist noch nicht geöffnet.'); return; }
     const auto = webCredOf(this.conn);
-    const creds = [...credentials()].sort((a, b) => (b === auto) - (a === auto) || a.name.localeCompare(b.name));
+    const creds = [...credentials()].sort((a, b) => (b === auto) - (a === auto) || credFolderPath(a.folder).localeCompare(credFolderPath(b.folder), 'de') || a.name.localeCompare(b.name, 'de'));
     popupMenu(anchor, [
-      ...creds.map(c => ({label: `${c.name}${c.user ? ' · ' + c.user : ''}${c === auto ? ' (automatisch)' : ''}`, icon: 'key', action: () => this.fill(c)})),
+      ...creds.map(c => ({label: `${c.folder && credFolderPath(c.folder) ? credFolderPath(c.folder) + ' › ' : ''}${c.name}${c.user ? ' · ' + c.user : ''}${c === auto ? ' (automatisch)' : ''}`, icon: 'key', action: () => this.fill(c)})),
       creds.length ? '-' : null,
       {label: 'Neuen Zugang anlegen …', icon: 'plus', action: async () => { const c = await credentialDialog(null); if (c) this.fill(c); }},
       {label: 'Passworttresor öffnen', icon: 'lock', action: () => openVaultManager()},
@@ -784,9 +792,10 @@ class WebTab extends Tab {
       }}], 'Zertifikat prüfen', svgUrl('shield', changed ? '#e66100' : accentColor()));
   }
 }
-// Seitenleiste überlappt die Webseite (Bild der Seite darunter, Rand per web_edge) – bisher nur
-// unter macOS getestet; unter Linux/Wayland ist die Mausposition außerhalb der Oberfläche unsicher
-function webOverlap() { return S.platform === 'macos'; }
+// Seitenleiste überlappt die Webseite (Bild der Seite darunter, Rand per web_edge) – auf allen
+// Systemen; schlägt das Bild fehl, schaltet freeze() für diese Sitzung auf das alte Verhalten um
+let webOverlapOff = false;
+function webOverlap() { return !webOverlapOff; }
 // Mausposition am linken Rand überwachen, solange ein Web-Tab sichtbar ist und die Seitenleiste
 // automatisch ausblendet (über der nativen Ansicht kommen keine Mausereignisse an)
 let webEdgeOn = null;

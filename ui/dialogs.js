@@ -200,8 +200,11 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       ? [['', `Vom übergeordneten Ordner übernehmen${inhText ? ': ' + inhText : ' (dort ist keiner festgelegt)'}`], ['none', 'Keiner – Vererbung hier unterbrechen']]
       : [['inherit', inhText ? `Vom Ordner erben: ${inhText}` : 'Vom Ordner erben (keiner festgelegt → eigene Angaben unten)'], ['own', 'Eigene Angaben (nicht erben)'], ['none', 'Keine Zugangsdaten (z. B. nur SSH-Schlüssel)']]
     ).map(([v, l]) => h('option', {value: v}, l)));
-    if (credentials().length) credSel.append(h('optgroup', {label: 'Zugänge aus dem Tresor'},
-      ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`))));
+    if (credentials().length) {
+      const els = credOptionEls(c => `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`);
+      const loose = els.filter(e => e.tagName === 'OPTION');
+      credSel.append(...(loose.length ? [h('optgroup', {label: 'Zugänge aus dem Tresor'}, ...loose)] : []), ...els.filter(e => e.tagName !== 'OPTION'));
+    }
     if (credValue && !['', 'none', 'inherit', 'own'].includes(credValue) && !credById(credValue))
       credSel.append(h('option', {value: credValue}, '(gelöschter Zugang)'));
     credSel.append(h('option', {value: '__new'}, 'Neuen Zugang anlegen …'));
@@ -229,7 +232,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   const webSel = h('select');
   function fillWebSel() {
     clear(webSel).append(h('option', {value: ''}, 'Nicht automatisch ausfüllen'),
-      ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}`)));
+      ...credOptionEls());
     if (webCredValue && !credById(webCredValue)) webSel.append(h('option', {value: webCredValue}, '(gelöschter Zugang)'));
     webSel.append(h('option', {value: '__new'}, 'Neuen Zugang anlegen …'));
     webSel.value = webCredValue;
@@ -625,6 +628,9 @@ async function importConfig() {
     const have = new Set(credentials().map(c => c.id));
     const newCreds = (res.data.credentials || []).filter(c => c && c.id && !have.has(c.id));
     if (newCreds.length) S.data.credentials = [...credentials(), ...newCreds];
+    const haveF = new Set(credFolders().map(f => f.id));
+    const newFolders = (res.data.credFolders || []).filter(f => f && f.id && !haveF.has(f.id));
+    if (newFolders.length) S.data.credFolders = [...credFolders(), ...newFolders];
     S.expanded.add(nodeKey(folder));
     await saveData();
     S.customThemes = await invoke('custom_themes');
@@ -687,7 +693,7 @@ function quickConnectDialog() {
   const typeSel = selectEl(types, types.some(([k]) => k === last) ? last : 'ssh', () => update());
   const addr = h('input', {value: localStorage.getItem('vm.quickAddr.' + typeSel.value) || '', spellcheck: false, autocapitalize: 'off', autocorrect: 'off'});
   const credSel = h('select', {}, h('option', {value: ''}, 'Keiner – Agent bzw. Passwortabfrage'),
-    ...credentials().map(c => h('option', {value: c.id}, `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`)));
+    ...credOptionEls(c => `${c.name}${c.user ? ' · ' + c.user : ''}${c.hasKey ? ' · mit SSH-Schlüssel' : ''}`));
   const keep = h('input', {type: 'checkbox'});
   const addrRow = row('Adresse', ' ', addr);
   const credRow = row('Zugang aus dem Tresor', 'Optional – Benutzer und Passwort bzw. Schlüssel kommen aus dem Zugang', credSel);

@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "c-connect"
-version = "2.7.3"
+version = "2.7.4"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -538,6 +538,8 @@ dependencies = [
  "url",
  "uuid",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

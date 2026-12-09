@@ -134,6 +134,7 @@ const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
   home: '<path d="M4 11l8-6.5 8 6.5M6 9.5V19.5h12V9.5"/>',
   refresh: '<path d="M19 12a7 7 0 1 1-2-4.9M19 4.5v4h-4"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.75"/>',
+  folder: '<path d="M3 6.5h6.5l2 2H21V19H3z"/>',
   folderplus: '<path d="M3 6.5h6.5l2 2H21V19H3z"/><path d="M12 11v5.5M9.25 13.75h5.5"/>',
   upload: '<path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M5 19.5h14"/>', download: '<path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/>',
   files: '<path d="M3 6.5h6.5l2 2H21V19H3z"/>',
@@ -341,6 +342,37 @@ function sameWebHost(a, b) {
 // | 'none' (keine Zugangsdaten: nichts erben, kein Passwort – z. B. nur SSH-Schlüssel) | <id>.
 function credentials() { return (S.data && S.data.credentials) || []; }
 function credById(id) { return credentials().find(c => c.id === id) || null; }
+// Ordner im Passworttresor (nur zur Ordnung der Zugänge, ohne Einfluss auf die Vererbung):
+// S.data.credFolders = [{id, name, parent?}], am Zugang das Feld folder = <Ordner-ID> (leer = oberste Ebene).
+function credFolders() { return (S.data && S.data.credFolders) || []; }
+function credFolderById(id) { return id ? credFolders().find(f => f.id === id) || null : null; }
+function credFolderPath(id) {   // „Kunden › Müller“
+  const names = [], seen = new Set();
+  for (let f = credFolderById(id); f && !seen.has(f.id); f = credFolderById(f.parent)) { seen.add(f.id); names.unshift(f.name); }
+  return names.join(' › ');
+}
+// Ordner in Baumreihenfolge: [{folder, depth}]
+function credFolderTree() {
+  const out = [], all = credFolders(), byName = (a, b) => a.name.localeCompare(b.name, 'de');
+  const known = new Set(all.map(f => f.id));
+  (function rec(parent, depth) {
+    for (const f of all.filter(f => (known.has(f.parent) ? f.parent : undefined) === parent).sort(byName)) {
+      if (out.some(o => o.folder === f)) continue;
+      out.push({folder: f, depth}); rec(f.id, depth + 1);
+    }
+  })(undefined, 0);
+  return out;
+}
+// Auswahlliste der Zugänge, nach Ordnern gruppiert (für <select>)
+function credOptionEls(label = c => `${c.name}${c.user ? ' · ' + c.user : ''}`) {
+  const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+  const opt = c => h('option', {value: c.id}, label(c));
+  const top = credentials().filter(c => !credFolderById(c.folder)).sort(byName);
+  return [...top.map(opt), ...credFolderTree().map(({folder}) => {
+    const items = credentials().filter(c => c.folder === folder.id).sort(byName);
+    return items.length ? h('optgroup', {label: credFolderPath(folder.id)}, ...items.map(opt)) : null;
+  }).filter(Boolean)];
+}
 function ancestors(target) {   // Ordner oberhalb, nächster zuerst (ohne Wurzel)
   let found = null;
   (function rec(folder, trail) {
