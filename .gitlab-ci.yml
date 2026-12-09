@@ -19,7 +19,8 @@ workflow:
 variables:
   GIT_DEPTH: "20"
 
-# ---------- Linux: deb, rpm, AppImage ----------
+# ---------- Linux: deb, rpm ----------
+# Ohne AppImage: kommt nicht ans Release und sprengt mit ~100 MB die Artefaktgrenze des GitLab (100 MB).
 linux:
   stage: build
   tags: [linux]
@@ -27,7 +28,6 @@ linux:
   timeout: 2h
   variables:
     CARGO_HOME: $CI_PROJECT_DIR/.cargo-ci
-    APPIMAGE_EXTRACT_AND_RUN: "1"   # linuxdeploy ohne FUSE im Container
   cache:
     key: linux-cargo-v1
     paths: [.cargo-ci/bin/, .cargo-ci/registry/index/, .cargo-ci/registry/cache/]
@@ -38,7 +38,7 @@ linux:
     - export PATH="$CARGO_HOME/bin:$PATH"
     - command -v cargo-tauri || cargo install tauri-cli --version "^2" --locked
   script:
-    - packaging/build-linux.sh deb rpm appimage
+    - packaging/build-linux.sh deb rpm
   artifacts:
     expire_in: 1 week
     paths:
