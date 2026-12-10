@@ -166,6 +166,9 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .row.disabled { opacity: .45; pointer-events: none; }
 .row input[type=text], .row input[type=password], .row input:not([type]), .row select { max-width: 300px; }
 .row.stack { flex-direction: column; align-items: stretch; gap: 6px; }
+.algo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 14px; font-size: 12px; }
+.algo-list label.check { gap: 6px; min-width: 0; }
+.algo-list .mono { overflow-wrap: anywhere; }
 
 /* ---------- Baum (Quellliste) ---------- */
 #tree { flex: 1; overflow: auto; padding: 0 10px 8px; outline: none; }

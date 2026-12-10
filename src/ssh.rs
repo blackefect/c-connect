@@ -271,6 +271,7 @@ pub async fn connect(
     };
     let _ = events.send(SshEvent::Status { text: format!("Verbinde mit {host}:{port} …") });
     let config = Arc::new(client::Config {
+        preferred: preferred(conn)?,
         inactivity_timeout: None,
         keepalive_interval: Some(std::time::Duration::from_secs(30)),
         ..Default::default()
@@ -285,6 +286,9 @@ pub async fn connect(
         Ok(Err(e)) => {
             return Err(match e {
                 russh::Error::UnknownKey => "Host-Schlüssel abgelehnt.".to_string(),
+                russh::Error::NoCommonAlgo { kind, theirs, .. } => format!(
+                    "Kein gemeinsamer Algorithmus ({}). Der Server bietet an:\n{}\n\nIn den Verbindungseinstellungen unter „SSH-Algorithmen“ einen davon erlauben.",
+                    kind_label(kind), theirs.join(", ")),
                 e => format!("Verbindung fehlgeschlagen: {e}"),
             });
         }
@@ -564,9 +568,119 @@ pub async fn push_key(state: &AppState, tab: &str, conn: &Value, password: Optio
     result
 }
 
+// ---------- SSH-Algorithmen je Verbindung ----------
+// conn.sshAlgos = {kex, hostKey, cipher, mac}: je Kategorie eine Liste in
+// Wunschreihenfolge; fehlt eine Kategorie, gilt die Vorgabe von russh.
+
+const KATEGORIEN: [&str; 4] = ["kex", "hostKey", "cipher", "mac"];
+
+fn kind_label(k: russh::AlgorithmKind) -> &'static str {
+    match k {
+        russh::AlgorithmKind::Kex => "Schlüsselaustausch",
+        russh::AlgorithmKind::Key => "Host-Schlüssel",
+        russh::AlgorithmKind::Cipher => "Verschlüsselung",
+        russh::AlgorithmKind::Mac => "MAC",
+        russh::AlgorithmKind::Compression => "Kompression",
+    }
+}
+
+/// Erweiterungs-Namen, die russh im Schlüsselaustausch immer mitschickt.
+fn kex_extensions() -> [russh::kex::Name; 4] {
+    use russh::kex::*;
+    [EXTENSION_SUPPORT_AS_CLIENT, EXTENSION_SUPPORT_AS_SERVER,
+     EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT, EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER]
+}
+
+/// Vorgabe und alle unterstützten Namen je Kategorie (Vorgabe zuerst).
+fn algo_lists() -> Vec<(&'static str, Vec<String>, Vec<String>)> {
+    let d = russh::Preferred::DEFAULT;
+    let ext: Vec<String> = kex_extensions().iter().map(|n| n.as_ref().to_string()).collect();
+    let kex_def: Vec<String> = d.kex.iter().map(|n| n.as_ref().to_string()).filter(|n| !ext.contains(n)).collect();
+    let kex_all: Vec<String> = russh::kex::ALL_KEX_ALGORITHMS.iter().map(|n| n.as_ref().to_string()).collect();
+    let key_def: Vec<String> = d.key.iter().map(|a| a.to_string()).collect();
+    let ciph_def: Vec<String> = d.cipher.iter().map(|n| n.as_ref().to_string()).collect();
+    let ciph_all: Vec<String> = russh::cipher::ALL_CIPHERS.iter().map(|n| n.as_ref().to_string()).collect();
+    let mac_def: Vec<String> = d.mac.iter().map(|n| n.as_ref().to_string()).collect();
+    let mac_all: Vec<String> = russh::mac::ALL_MAC_ALGORITHMS.iter().map(|n| n.as_ref().to_string()).collect();
+    // „none“/„clear“ (unverschlüsselt) gar nicht erst anbieten
+    let merge = |def: &[String], all: &[String]| -> Vec<String> {
+        let mut v = def.to_vec();
+        v.extend(all.iter().filter(|n| !def.contains(n) && !["none", "clear"].contains(&n.as_str())).cloned());
+        v
+    };
+    vec![
+        ("kex", kex_def.clone(), merge(&kex_def, &kex_all)),
+        ("hostKey", key_def.clone(), key_def),
+        ("cipher", ciph_def.clone(), merge(&ciph_def, &ciph_all)),
+        ("mac", mac_def.clone(), merge(&mac_def, &mac_all)),
+    ]
+}
+
+/// Für die Oberfläche: {kex: {default: [...], all: [...]}, ...}
+pub fn algorithms() -> Value {
+    let mut m = serde_json::Map::new();
+    for (k, def, all) in algo_lists() {
+        m.insert(k.into(), serde_json::json!({"default": def, "all": all}));
+    }
+    Value::Object(m)
+}
+
+fn wanted<'a>(conn: &'a Value, cat: &str) -> Option<Vec<&'a str>> {
+    let v: Vec<&str> = conn.get("sshAlgos")?.get(cat)?.as_array()?.iter().filter_map(|x| x.as_str()).collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// Bevorzugte Algorithmen für russh aus conn.sshAlgos.
+pub fn preferred(conn: &Value) -> Result<russh::Preferred, String> {
+    use std::borrow::Cow;
+    let mut p = russh::Preferred::DEFAULT;
+    let unknown = |cat: &str, n: &str| format!("Unbekannter SSH-Algorithmus ({cat}): {n}");
+    for cat in KATEGORIEN {
+        let Some(names) = wanted(conn, cat) else { continue };
+        match cat {
+            "kex" => {
+                let mut v = names.iter().map(|n| russh::kex::Name::try_from(*n).map_err(|_| unknown("Schlüsselaustausch", n)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                v.extend(kex_extensions());
+                p.kex = Cow::Owned(v);
+            }
+            "hostKey" => {
+                p.key = Cow::Owned(names.iter().map(|n| n.parse::<keys::Algorithm>().map_err(|_| unknown("Host-Schlüssel", n)))
+                    .collect::<Result<Vec<_>, _>>()?);
+            }
+            "cipher" => {
+                p.cipher = Cow::Owned(names.iter().map(|n| russh::cipher::Name::try_from(*n).map_err(|_| unknown("Verschlüsselung", n)))
+                    .collect::<Result<Vec<_>, _>>()?);
+            }
+            _ => {
+                p.mac = Cow::Owned(names.iter().map(|n| russh::mac::Name::try_from(*n).map_err(|_| unknown("MAC", n)))
+                    .collect::<Result<Vec<_>, _>>()?);
+            }
+        }
+    }
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn algos_from_conn() {
+        let lists = algo_lists();
+        for (_, def, all) in &lists { assert!(!def.is_empty() && def.iter().all(|d| all.contains(d))); }
+        assert!(lists[0].2.iter().any(|n| n == "diffie-hellman-group14-sha1"));
+        assert!(!lists[2].2.iter().any(|n| n == "none" || n == "clear"));
+        // jeder angebotene Name muss sich wieder einlesen lassen
+        let mut all = serde_json::Map::new();
+        for (k, _, a) in &lists { all.insert(k.to_string(), serde_json::json!(a)); }
+        let p = preferred(&serde_json::json!({"sshAlgos": all})).unwrap();
+        assert!(p.kex.iter().any(|n| n.as_ref() == "kex-strict-c-v00@openssh.com"));
+        assert_eq!(p.key.iter().map(|a| a.to_string()).collect::<Vec<_>>(), lists[1].2);
+        let p = preferred(&serde_json::json!({"sshAlgos": {"cipher": ["aes128-cbc"], "mac": []}})).unwrap();
+        assert_eq!(p.cipher.len(), 1);
+        assert_eq!(p.mac.len(), russh::Preferred::DEFAULT.mac.len());
+        assert!(preferred(&serde_json::json!({"sshAlgos": {"mac": ["hmac-md5"]}})).is_err());
+    }
     #[test]
     fn host_split() {
         assert_eq!(split_host("server:2222", Some(22), 22), ("server".into(), 2222));

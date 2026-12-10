@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.3`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.6`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
@@ -192,6 +192,11 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   rückt) – unter Wayland ist die globale Mausposition unsicher; `web_snapshot` meldet dort Fehler.
 - Dateibereich je SSH-Tab ein/aus: Knopf `#files-btn`, Strg+Umschalt+F, `App.toggleFiles()`
   (ändert nicht `sftpPanel` der Verbindung).
+- SSH-Algorithmen je Verbindung: Feld `sshAlgos` (`kex`, `hostKey`, `cipher`, `mac`, je Liste in
+  Vorrang-Reihenfolge; fehlt die Kategorie = russh-Vorgabe). `ssh::preferred()` baut daraus
+  `russh::Preferred` (KEX-Erweiterungen `ext-info-*`/`kex-strict-*` werden immer angehängt),
+  `ssh_algorithms` liefert der Oberfläche Vorgabe und alle Namen. Gilt für SSH, SFTP und
+  Schlüssel-Übertragen (alle über `ssh::connect`). Getestet gegen das GitLab (172.20.40.20:22).
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 

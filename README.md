@@ -71,6 +71,17 @@ Im Verbindungsdialog (SSH/SFTP, Abschnitt *SSH-Schlüssel*):
   wird angepasst), nur wenn er dort noch fehlt. Der Server braucht eine POSIX-Shell; bei
   Windows-Servern den Schlüssel von Hand eintragen.
 
+## SSH-Algorithmen je Verbindung
+
+Im Verbindungsdialog (SSH/SFTP, Abschnitt *SSH-Algorithmen*) lässt sich für jede der vier
+Kategorien – Schlüsselaustausch (KEX), Host-Schlüssel, Verschlüsselung, Integrität (MAC) –
+statt *Standard* eine **eigene Auswahl** treffen. Die Liste zeigt alle unterstützten Verfahren,
+die Vorgaben zuerst; zusätzliche (z. B. `diffie-hellman-group14-sha1`, `aes128-cbc`,
+`hmac-sha1` für ältere Switches oder NAS) sind mit *nicht Standard* markiert. Weiter oben
+stehende Verfahren haben Vorrang. Unverschlüsselte Verfahren (`none`) werden nicht angeboten.
+Findet sich kein gemeinsames Verfahren, nennt die Fehlermeldung, was der Server anbietet.
+Gespeichert wird im Feld `sshAlgos` der Verbindung (nur Kategorien mit eigener Auswahl).
+
 ## Web-Oberflächen
 
 Management-Oberflächen (Proxmox, Router, NAS …) öffnen sich als eigene Webansicht im Tab.

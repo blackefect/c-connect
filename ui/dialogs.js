@@ -322,6 +322,51 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   const keysGroup = h('div', {class: 'group'}, h('h3', {}, 'SSH-Schlüssel'), h('p', {class: 'desc', id: 'keydesc'}),
     h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), newKeyRow, keyFileRow, keyStatus, keyActions, bwStatus, bwRow, pushRow));
 
+  // --- SSH-Algorithmen je Verbindung (z. B. für ältere Geräte) ---
+  const ALGO_CATS = [['kex', 'Schlüsselaustausch (KEX)'], ['hostKey', 'Host-Schlüssel'], ['cipher', 'Verschlüsselung'], ['mac', 'Integrität (MAC)']];
+  const algoState = {};
+  const algoRows = h('div', {class: 'rows'}, row('Lädt …', null));
+  const algoGroup = h('div', {class: 'group'}, h('h3', {}, 'SSH-Algorithmen'),
+    h('p', {class: 'desc'}, 'Welche Verfahren C-Connect mit diesem Server aushandeln darf. „Standard“ nutzt die sicheren Vorgaben. Alte Geräte (Switches, NAS, ältere OpenSSH) brauchen oft einen Eintrag, der mit „nicht Standard“ markiert ist, z. B. diffie-hellman-group14-sha1 oder aes128-cbc. Weiter oben stehende Verfahren haben Vorrang.'),
+    algoRows);
+  (async () => {
+    try { S.sshAlgos ||= await invoke('ssh_algorithms'); } catch (e) { clear(algoRows).append(row('Nicht verfügbar', String(e))); return; }
+    clear(algoRows);
+    for (const [cat, title] of ALGO_CATS) {
+      const {default: def, all} = S.sshAlgos[cat];
+      const saved = (d.sshAlgos && d.sshAlgos[cat]) || null;
+      // gespeicherte Auswahl in ihrer Reihenfolge zuerst, dann der Rest
+      const order = saved ? [...saved.filter(n => all.includes(n)), ...all.filter(n => !saved.includes(n))] : all;
+      const checked = new Set(saved || def);
+      const boxes = order.map(n => h('input', {type: 'checkbox', checked: checked.has(n), value: n, onchange: () => summary()}));
+      const list = h('div', {class: 'algo-list'}, ...order.map((n, i) => h('label', {class: 'check'}, boxes[i],
+        h('span', {class: 'mono'}, n), def.includes(n) ? null : h('span', {class: 'dim small'}, 'nicht Standard'))));
+      const listRow = h('div', {class: 'row stack'}, list);
+      const sel = selectEl([['', 'Standard'], ['custom', 'Eigene Auswahl']], saved ? 'custom' : '', () => { listRow.classList.toggle('hidden', !sel.value); summary(); });
+      const head = row(title, '', sel);
+      const summary = () => {
+        const n = boxes.filter(b => b.checked).length;
+        head.querySelector('.s').textContent = sel.value ? `${n} von ${all.length} erlaubt` : `Vorgabe: ${def.length} Verfahren`;
+      };
+      listRow.classList.toggle('hidden', !saved);
+      summary();
+      algoState[cat] = {sel, boxes, title};
+      algoRows.append(head, listRow);
+    }
+  })();
+  // null = Fehler (Kategorie ohne Auswahl), sonst Objekt (evtl. leer)
+  function algoValues() {
+    if (!Object.keys(algoState).length) return Object.assign({}, d.sshAlgos || {}); // Liste noch nicht geladen
+    const v = {};
+    for (const [cat, {sel, boxes, title}] of Object.entries(algoState)) {
+      if (!sel.value) continue;
+      const names = boxes.filter(b => b.checked).map(b => b.value);
+      if (!names.length) { toast(`SSH-Algorithmen: Bei „${title}“ mindestens einen Eintrag auswählen oder „Standard“ wählen.`); return null; }
+      v[cat] = names;
+    }
+    return v;
+  }
+
   async function refreshKey() {
     try { keyInfo = await withUnlock(() => invoke('key_info', {id: d.id})); } catch { keyInfo = {has: false}; }
     const s = keyStatus.querySelector('.s');
@@ -496,6 +541,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     shellGroup.classList.toggle('hidden', !shell);
     keysGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k) || (useCred && !!cc.cred.hasKey));
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
+    algoGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k));
     termGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
@@ -527,6 +573,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       : loginGroup,
     isFolder ? null : webGroup,
     isFolder ? null : keysGroup,
+    isFolder ? null : algoGroup,
     isFolder ? null : sftpGroup,
     isFolder ? null : termGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
@@ -560,7 +607,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       if (icon) result.icon = icon;
       if (color) result.color = color;
       Object.assign(result, termValues());
-      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
+      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
       try { await onSave(result, '', false); }
       catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
       return;
@@ -588,6 +635,9 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       result.keyMode = keyMode.value;
       if (keyMode.value === 'file') result.key = keyFile.value.trim();
       if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
+      const algos = algoValues();
+      if (!algos) return false;
+      if (Object.keys(algos).length) result.sshAlgos = algos;
     }
     if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
     if (k === 'ssh') Object.assign(result, termValues());
@@ -595,7 +645,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'cred', 'webCred', 'command', 'cwd', ...TERM_KEYS].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred() && credValue !== 'none';
     // „Keine Zugangsdaten“: ein bisher gespeichertes eigenes Passwort entfernen
     const dropPw = credValue === 'none' && hasPw;

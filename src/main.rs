@@ -695,6 +695,9 @@ async fn key_push(state: State<'_, AppState>, tab: String, conn: Value, password
 }
 
 #[tauri::command]
+fn ssh_algorithms() -> Value { ssh::algorithms() }
+
+#[tauri::command]
 async fn agent_list(source: String) -> R<Value> {
     let ids = ssh::agent_identities(&source).await?;
     Ok(json!(ids.into_iter().map(|(k, c, f)| json!({"key": k, "comment": c, "fingerprint": f})).collect::<Vec<_>>()))
@@ -979,6 +982,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ssh_algorithms,
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
             open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
             vault_change_password, vault_entries, sync_status, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
