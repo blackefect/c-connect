@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.7`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.8`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
@@ -130,6 +130,13 @@ ab 2.6.0 als `C-Connect_<Ver>_universal.dmg` (~16 MB) vom Mac aus direkt hochgel
 - Hochladen vom Mac (2.6.0): `--upload` braucht das Token in `~/.config/gitlab-token` (prüft das
   Skript vor dem Build); das Release sollte vorher vom Linux-Rechner angelegt sein, dann genügt
   `--upload` ohne `--notes`, und die Release-Beschreibung enthält die macOS-Zeile schon.
+  Meldet das Skript „Release v<Version> existiert nicht“, per API nachsehen
+  (`GET /projects/1/releases/v<Version>` → 404), statt der Aussage „ist angelegt“ zu trauen (2.7.8).
+  Die .dmg liegt dann schon in `dist/`, nicht neu bauen. Auf Wunsch kann der Mac das Release anlegen:
+  Notizen im Stil des Vorgängers (Beschreibung per API holen), Schlusszeile „Die Linux- und
+  Windows-Pakete folgen in Kürze.“, dann `packaging/upload-release.sh --notes <datei> <Version>
+  dist/C-Connect_<Version>_universal.dmg`. Der Linux-Rechner lädt danach mit
+  `upload-release.sh <Version>` ohne `--notes` hoch, und die Schlusszeile wird entfernt.
 - **Falle:** Vor dem Bauen unbedingt `git fetch --tags origin && git checkout v<Version>`. Beim
   ersten Versuch für 2.6.0 lief auf dem Mac noch der alte Stand: Das alte `build-macos.sh` kannte
   `--upload` nicht, überging die Option stillschweigend, baute die alte Version und lud nichts
@@ -197,6 +204,10 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `russh::Preferred` (KEX-Erweiterungen `ext-info-*`/`kex-strict-*` werden immer angehängt),
   `ssh_algorithms` liefert der Oberfläche Vorgabe und alle Namen. Gilt für SSH, SFTP und
   Schlüssel-Übertragen (alle über `ssh::connect`). Getestet gegen das GitLab (172.20.40.20:22).
+  **Falle (in 2.7.6/2.7.7, behoben in 2.7.8):** `row(title, subtitle, …)` in dialogs.js legt das
+  `.s`-Element nur bei einem nicht leeren Untertitel an. Ein `querySelector('.s')` danach liefert
+  sonst `null`, der Fehler bricht asynchron aufgebaute Abschnitte still ab (hier blieb nur die
+  Überschrift ohne Auswahl). Soll der Untertitel später gefüllt werden, einen Platzhalter übergeben.
 - Mehrere Fenster (Tabs herauslösen): Hauptfenster `main` mit Oberfläche `ui`, weitere `win-N`
   mit `ui-N` (`create_window()` in main.rs; Rechte in capabilities/default.json per `win-*`/`ui-*`).
   Ereignisse an die Oberfläche nie mehr fest an „ui“: `emit_ui()` (alle Fenster) bzw.
