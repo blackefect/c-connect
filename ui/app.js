@@ -152,17 +152,107 @@ const Tabs = {
     Broadcast.refresh();
   },
   step(d) { const i = this.list.indexOf(this.active); this.activate(this.list[(i + d + this.list.length) % this.list.length]); },
+  // Tab aus diesem Fenster entfernen, ohne die Sitzung zu beenden (Umzug in ein anderes Fenster)
+  remove(tab) {
+    const i = this.list.indexOf(tab);
+    if (i < 0) return;
+    tab.release(); tab.pane.remove();
+    this.list.splice(i, 1);
+    if (this.active === tab) { this.active = null; this.activate(this.list[Math.min(i, this.list.length - 1)]); }
+    else this.renderBar();
+    Broadcast.refresh();
+  },
+  // Tab in ein neues Fenster herauslösen; sx/sy = Mausposition auf dem Bildschirm
+  async detach(tab, sx, sy) {
+    if (tab === this.overview || this.detaching) return;
+    this.detaching = true;
+    try {
+      let d;
+      try { d = await tab.handoff(); } catch (e) { toast(e.message || String(e), 4000); return; }
+      Object.assign(d, {kind: tab.kind, id: tab.id, conn: tab.conn, title: tab.title});
+      try {
+        await invoke('tab_detach', {desc: d, x: Math.round(sx - 160), y: Math.round(sy - 20), w: innerWidth, h: innerHeight});
+      } catch (e) { tab.resume(); toast(String(e), 5000); return; }
+      this.remove(tab);
+    } finally { this.detaching = false; }
+  },
+  // im neuen Fenster: herausgelösten Tab übernehmen
+  adopt(d) {
+    const conn = d.conn;
+    const t = d.kind === 'ssh' ? new SshTab(conn, d)
+      : d.kind === 'sftp' ? new SftpTab(conn, d)
+      : d.kind === 'web' ? new WebTab(conn, d.url, d.title, d)
+      : d.kind === 'guac' ? new GuacTab(conn, d.password)
+      : null;
+    if (t) this.add(t);
+  },
+  // Tabs mit der Maus umsortieren; weit genug aus der Leiste gezogen → eigenes Fenster
+  dragStart(e, t, el) {
+    if (e.button !== 0 || t === this.overview || e.target.closest('.tx')) return;
+    const bar = $('#tabbar'), sx = e.clientX, sy = e.clientY;
+    const tabEls = () => [...bar.querySelectorAll('.tab:not(.overview)')];
+    let drag = null;
+    const clearMarks = () => { for (const x of tabEls()) x.classList.remove('drop-before', 'drop-after'); };
+    const move = ev => {
+      if (!drag) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+        const r = el.getBoundingClientRect();
+        drag = {ghost: el.cloneNode(true), dx: sx - r.left, dy: sy - r.top, out: false, index: null};
+        drag.ghost.classList.add('tab-ghost');
+        Object.assign(drag.ghost.style, {width: r.width + 'px', height: r.height + 'px'});
+        document.body.append(drag.ghost);
+        el.classList.add('drag-src');
+        this.dragging = true;
+        try { el.setPointerCapture(e.pointerId); } catch {}
+      }
+      drag.ghost.style.left = (ev.clientX - drag.dx) + 'px';
+      drag.ghost.style.top = (ev.clientY - drag.dy) + 'px';
+      const br = bar.getBoundingClientRect();
+      drag.out = ev.clientY < br.top - 40 || ev.clientY > br.bottom + 40 || ev.clientX < 0 || ev.clientX > innerWidth;
+      drag.ghost.classList.toggle('out', drag.out);
+      clearMarks(); drag.index = null;
+      if (drag.out) return;
+      // Einfügestelle: vor dem ersten Tab, dessen Mitte rechts vom Mauszeiger liegt
+      const els = tabEls();
+      let i = els.findIndex(x => { const r = x.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
+      if (i < 0) { i = els.length; if (els.length) els[els.length - 1].classList.add('drop-after'); }
+      else els[i].classList.add('drop-before');
+      drag.index = i;
+    };
+    const up = ev => {
+      removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+      if (!drag) return;
+      drag.ghost.remove(); el.classList.remove('drag-src'); clearMarks();
+      this.dragging = false;
+      this.noClick = true; setTimeout(() => { this.noClick = false; }, 0);
+      if (drag.out && ev.type === 'pointerup') { this.renderBar(); this.detach(t, ev.screenX, ev.screenY); return; }
+      if (drag.index !== null) {
+        const order = tabEls().map(x => this.byId(x.dataset.id)).filter(Boolean);
+        const from = order.indexOf(t);
+        let to = drag.index;
+        if (from >= 0) { order.splice(from, 1); if (to > from) to--; }
+        order.splice(to, 0, t);
+        this.list = [this.overview, ...order, ...this.list.filter(x => x !== this.overview && !order.includes(x))];
+      }
+      this.renderBar();
+    };
+    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+  },
   renderBar() {
+    if (this.dragging) return;   // nach dem Ziehen wird ohnehin neu gezeichnet
     const bar = clear($('#tabbar'));
     bar.classList.toggle('single', this.list.length === 1);
     for (const t of this.list) {
       const ov = t === this.overview;
       const el = h('div', {class: `tab${t === this.active ? ' active' : ''}${ov ? ' overview' : ' kind-' + t.kind}${t.offline ? ' offline' : ''}${t.loading ? ' loading' : ''}`,
-        title: ov ? 'Übersicht' : `${t.title}\n${t.subtitle()}`, onclick: () => this.activate(t),
+        'data-id': t.id,
+        title: ov ? 'Übersicht' : `${t.title}\n${t.subtitle()}\nZiehen: Reihenfolge ändern · aus der Leiste ziehen: eigenes Fenster`,
+        onclick: () => { if (!this.noClick) this.activate(t); },
         onauxclick: e => { if (e.button === 1) this.close(t); }},
         ov ? ico('home') : h('img', {class: 'ti', src: connIconUrl(t.conn)}),
         ov ? null : h('span', {class: 'tt'}, t.title),
         ov ? null : h('button', {class: 'tx', title: 'Tab schließen (Strg+Umschalt+W)', onclick: e => { e.stopPropagation(); this.close(t); }}, ico('x')));
+      if (!ov) el.addEventListener('pointerdown', e => this.dragStart(e, t, el));
       bar.append(el);
     }
   },
@@ -515,11 +605,22 @@ async function init() {
   App.applyLayout();
   renderTree(); updateOverview(); updateVaultButton(); Broadcast.refresh();
   document.addEventListener('themechange', () => { renderTree(); Tabs.renderBar(); updateOverview(); });
-  hideSplash();
+  // Fenster mit herausgelöstem Tab: Tab übernehmen
+  const me = TAURI.window.getCurrentWindow();
+  if (me.label !== 'main') {
+    try { const d = await invoke('take_handoff'); if (d) Tabs.adopt(d); }
+    catch (e) { toast('Tab konnte nicht übernommen werden: ' + e, 5000); }
+  }
+  // Fenster schließen: Sitzungen seiner Tabs beenden (andere Fenster laufen weiter)
+  me.onCloseRequested(() => {
+    for (const t of [...Tabs.list]) if (t !== Tabs.overview) { try { t.close(); } catch {} }
+  });
+  hideSplash(me.label !== 'main');
 }
 // Startbildschirm: mindestens kurz zeigen (Logo-Animation), dann ausblenden und entfernen
-function hideSplash() {
+function hideSplash(quick = false) {
   const sp = $('#splash'); if (!sp) return;
+  if (quick) { sp.remove(); return; }
   setTimeout(() => {
     sp.classList.add('out');
     setTimeout(() => sp.remove(), 400);

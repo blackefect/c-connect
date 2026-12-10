@@ -27,6 +27,47 @@ pub enum SshEvent {
     Error { message: String },
 }
 
+/// Ausgabe eines Terminals an die Oberfläche. Beim Herauslösen eines Tabs in ein neues Fenster
+/// hält hold() die Ausgabe zurück, bis attach() den Kanal des neuen Fensters einsetzt.
+#[derive(Clone)]
+pub struct Relay(Arc<std::sync::Mutex<RelayInner>>);
+struct RelayInner {
+    chan: Option<Channel<SshEvent>>,
+    buf: Vec<SshEvent>,
+    size: usize,
+}
+/// höchstens so viel Ausgabe zurückhalten (danach wird verworfen)
+const RELAY_MAX: usize = 16 << 20;
+
+impl Relay {
+    pub fn new(chan: Channel<SshEvent>) -> Relay {
+        Relay(Arc::new(std::sync::Mutex::new(RelayInner { chan: Some(chan), buf: Vec::new(), size: 0 })))
+    }
+    pub fn send(&self, ev: SshEvent) {
+        let mut g = self.0.lock().unwrap();
+        if let Some(c) = &g.chan {
+            let _ = c.send(ev);
+        } else {
+            let n = match &ev { SshEvent::Data { b64 } => b64.len(), _ => 64 };
+            if g.size + n <= RELAY_MAX {
+                g.size += n;
+                g.buf.push(ev);
+            }
+        }
+    }
+    pub fn hold(&self) {
+        self.0.lock().unwrap().chan = None;
+    }
+    pub fn attach(&self, chan: Channel<SshEvent>) {
+        let mut g = self.0.lock().unwrap();
+        for ev in std::mem::take(&mut g.buf) {
+            let _ = chan.send(ev);
+        }
+        g.size = 0;
+        g.chan = Some(chan);
+    }
+}
+
 pub enum Input {
     Data(Vec<u8>),
     Resize(u32, u32),
@@ -410,13 +451,15 @@ pub async fn run_terminal(
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     state.ssh.lock().unwrap().insert(tab.clone(), SshConn { handle: h.clone(), input: tx });
-    let _ = events.send(SshEvent::Connected);
+    let events = Relay::new(events);
+    state.relays.lock().unwrap().insert(tab.clone(), events.clone());
+    events.send(SshEvent::Connected);
     let mut reason = "Verbindung beendet.".to_string();
     loop {
         tokio::select! {
             msg = ch.wait() => match msg {
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                    let _ = events.send(SshEvent::Data { b64: B64.encode(&data[..]) });
+                    events.send(SshEvent::Data { b64: B64.encode(&data[..]) });
                 }
                 Some(ChannelMsg::ExitStatus { exit_status }) => {
                     if exit_status != 0 { reason = format!("Verbindung beendet (Status {exit_status})."); }
@@ -433,7 +476,8 @@ pub async fn run_terminal(
     }
     state.ssh.lock().unwrap().remove(&tab);
     let _ = h.disconnect(Disconnect::ByApplication, "", "de").await;
-    let _ = events.send(SshEvent::Closed { reason });
+    events.send(SshEvent::Closed { reason });
+    state.relays.lock().unwrap().remove(&tab);
 }
 
 // --------------------------------------------------------------------------

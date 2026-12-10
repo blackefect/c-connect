@@ -35,6 +35,10 @@ pub struct AppState {
     pub ext: Mutex<HashMap<String, u32>>,
     pub pending: Pending,
     pub sync: Mutex<sync::Sync>,
+    /// Terminal-Ausgabe je Tab (SSH und lokale Shell), umhängbar beim Herauslösen in ein Fenster
+    pub relays: Mutex<HashMap<String, ssh::Relay>>,
+    /// Tab-Beschreibungen für neue Fenster (Schlüssel: Oberfläche „ui-N“)
+    pub handoff: Mutex<HashMap<String, Value>>,
 }
 
 /// Rückfrage an die Oberfläche (Host-Key, Passwort …) und auf die Antwort warten.
@@ -91,12 +95,14 @@ fn ui_log(msg: String) {
 }
 
 #[tauri::command]
-fn save_data(data: Value) -> R<()> {
-    store::save_data(&data)
+fn save_data(app: tauri::AppHandle, webview: tauri::Webview, data: Value) -> R<()> {
+    store::save_data(&data)?;
+    notify_others(&app, &webview);
+    Ok(())
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: Value) -> R<()> {
+fn save_settings(app: tauri::AppHandle, webview: tauri::Webview, state: State<'_, AppState>, settings: Value) -> R<()> {
     // Der Pfad der Sync-Datei wird nur vom Programmkern verwaltet
     let mut settings = settings;
     match state.sync.lock().unwrap().path.as_ref() {
@@ -107,7 +113,9 @@ fn save_settings(state: State<'_, AppState>, settings: Value) -> R<()> {
         state.secrets.vault.lock().unwrap().auto_lock_min = m;
     }
     *state.settings.lock().unwrap() = settings.clone();
-    store::save_settings(&settings)
+    store::save_settings(&settings)?;
+    notify_others(&app, &webview);
+    Ok(())
 }
 
 #[tauri::command]
@@ -337,7 +345,7 @@ fn after_pull(app: &tauri::AppHandle, state: &AppState, conflict: Option<PathBuf
         }
     }
     *state.settings.lock().unwrap() = settings;
-    let _ = app.emit_to(EventTarget::webview("ui"), "sync-pulled", json!({"conflict": conflict}));
+    emit_ui(app, "sync-pulled", json!({"conflict": conflict}));
 }
 
 #[tauri::command]
@@ -753,7 +761,7 @@ fn ext_stop(state: State<'_, AppState>, tab: String) {
 // --------------------------------------------------------------------------
 
 #[tauri::command]
-async fn web_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, url: String,
+async fn web_open(app: tauri::AppHandle, webview: tauri::Webview, state: State<'_, AppState>, tab: String, url: String,
                   rect: (f64, f64, f64, f64), conn: Value, fill: Option<Value>) -> R<()> {
     // automatisch ausfüllen nur mit einem ausdrücklich gewählten Zugang aus dem Tresor
     let (user, password) = match fill.as_ref().map(|f| (str_of(f, "cred"), str_of(f, "user"))) {
@@ -766,7 +774,7 @@ async fn web_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: String
     // Webansichten müssen im GTK-/UI-Thread entstehen
     let (tx, rx) = oneshot::channel();
     app.run_on_main_thread(move || {
-        let _ = tx.send(web::open(&app2, &tab, &url, &r, user, password, pinned));
+        let _ = tx.send(web::open(&app2, &webview.window(), &tab, &url, &r, user, password, pinned));
     }).map_err(|e| e.to_string())?;
     rx.await.map_err(|e| e.to_string())?
 }
@@ -788,8 +796,8 @@ async fn web_snapshot(app: tauri::AppHandle, tab: String) -> R<String> {
 
 /// Mausposition am linken Fensterrand überwachen, solange ein Web-Tab sichtbar ist
 #[tauri::command]
-fn web_edge(app: tauri::AppHandle, on: bool) {
-    web::edge_watch(&app, on);
+fn web_edge(app: tauri::AppHandle, webview: tauri::Webview, on: bool) {
+    web::edge_watch(&app, webview.window().label(), on);
 }
 
 #[tauri::command]
@@ -846,6 +854,139 @@ const TRAFFIC_Y: f64 = 28.0;
 /// Fenster mit runden Ecken (nur Linux mit Compositor; sonst bleiben die Ecken eckig statt schwarz)
 static ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// --------------------------------------------------------------------------
+// Fenster: Hauptfenster „main“ (Oberfläche „ui“) und herausgelöste Tabs in „win-N“ („ui-N“)
+// --------------------------------------------------------------------------
+
+/// Fenster mit eigener Oberfläche anlegen. pos/size in logischen Punkten (None = Standard).
+fn create_window(app: &tauri::AppHandle, label: &str, ui_label: &str, pos: Option<(f64, f64)>,
+                 size: Option<(f64, f64)>) -> tauri::Result<tauri::Window> {
+    // macOS: Ampelknöpfe senkrecht mittig in der Kopfleiste (52 pt hoch, --toolbar-h in
+    // style.css) statt oben angeheftet. Geht nur über die Fensterkonfiguration; tao setzt
+    // die Position nach Größenänderung, Vollbild usw. selbst wieder.
+    // Linux/Windows bleiben bei new() (from_config setzt dort andere Grundwerte).
+    #[cfg(target_os = "macos")]
+    let wb = {
+        let cfg = tauri::utils::config::WindowConfig {
+            label: label.into(),
+            traffic_light_position: Some(tauri::utils::config::LogicalPosition { x: TRAFFIC_X, y: TRAFFIC_Y }),
+            ..Default::default()
+        };
+        tauri::window::WindowBuilder::from_config(app, &cfg)?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let wb = tauri::window::WindowBuilder::new(app, label);
+    let (w, h) = size.unwrap_or((1280.0, 800.0));
+    let mut wb = wb
+        .title("C-Connect")
+        .inner_size(w.max(640.0), h.max(420.0))
+        .min_inner_size(640.0, 420.0);
+    if let Some((x, y)) = pos {
+        wb = wb.position(x, y);
+    }
+    // Keine eigene Titelleiste: die Kopfleiste der App übernimmt Ziehen und Fensterknöpfe.
+    // macOS behält die echten Ampelknöpfe über dem Inhalt.
+    #[cfg(target_os = "macos")]
+    {
+        wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        wb = wb.decorations(false);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if label == "main" {
+            let composited = gtk::gdk::Screen::default().map(|s| s.is_composited()).unwrap_or(false);
+            if composited && std::env::var_os("VM_NO_ROUNDED").is_none() {
+                ROUNDED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        if ROUNDED.load(std::sync::atomic::Ordering::Relaxed) {
+            wb = wb.transparent(true);
+        }
+    }
+    let rounded = ROUNDED.load(std::sync::atomic::Ordering::Relaxed);
+    if let Some(icon) = app.default_window_icon() {
+        wb = wb.icon(icon.clone())?;
+    }
+    let win = wb.build()?;
+    let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
+    win.add_child(WebviewBuilder::new(ui_label, WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
+                  LogicalPosition::new(0.0, 0.0), size)?;
+    Ok(win)
+}
+
+/// Oberflächen aller Fenster
+fn ui_labels(app: &tauri::AppHandle) -> Vec<String> {
+    app.webviews().into_keys().filter(|l| l == "ui" || l.starts_with("ui-")).collect()
+}
+
+/// Ereignis an die Oberflächen aller Fenster
+pub fn emit_ui<S: serde::Serialize + Clone>(app: &tauri::AppHandle, event: &str, payload: S) {
+    for l in ui_labels(app) {
+        let _ = app.emit_to(EventTarget::webview(l), event, payload.clone());
+    }
+}
+
+/// Ereignis an die Oberfläche des Fensters, in dem eine (Web-)Ansicht liegt
+pub fn emit_ui_of<S: serde::Serialize + Clone>(app: &tauri::AppHandle, webview: &str, event: &str, payload: S) {
+    let target = app.get_webview(webview)
+        .and_then(|wv| wv.window().webviews().into_iter().find(|w| w.label() == "ui" || w.label().starts_with("ui-")))
+        .map(|w| w.label().to_string())
+        .unwrap_or_else(|| "ui".into());
+    let _ = app.emit_to(EventTarget::webview(target), event, payload);
+}
+
+/// Andere Fenster über gespeicherte Änderungen informieren (sie laden den Stand neu)
+fn notify_others(app: &tauri::AppHandle, from: &tauri::Webview) {
+    for l in ui_labels(app) {
+        if l != from.label() {
+            let _ = app.emit_to(EventTarget::webview(l), "state-changed", ());
+        }
+    }
+}
+
+static NEXT_WIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// Tab in ein neues Fenster herauslösen: Beschreibung des Tabs merken, Fenster öffnen.
+/// Das neue Fenster holt die Beschreibung beim Start mit take_handoff ab.
+#[tauri::command]
+fn tab_detach(app: tauri::AppHandle, state: State<'_, AppState>, desc: Value, x: f64, y: f64, w: f64, h: f64) -> R<String> {
+    let n = NEXT_WIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (label, ui) = (format!("win-{n}"), format!("ui-{n}"));
+    state.handoff.lock().unwrap().insert(ui.clone(), desc);
+    create_window(&app, &label, &ui, Some((x, y)), Some((w, h))).map_err(|e| {
+        state.handoff.lock().unwrap().remove(&ui);
+        format!("Neues Fenster konnte nicht geöffnet werden: {e}")
+    })?;
+    Ok(label)
+}
+
+#[tauri::command]
+fn take_handoff(webview: tauri::Webview, state: State<'_, AppState>) -> Value {
+    state.handoff.lock().unwrap().remove(webview.label()).unwrap_or(Value::Null)
+}
+
+/// Terminal-Ausgabe eines Tabs vorübergehend puffern (Tab zieht in ein anderes Fenster um)
+#[tauri::command]
+fn term_hold(state: State<'_, AppState>, tab: String) -> bool {
+    state.relays.lock().unwrap().get(&tab).map(|r| r.hold()).is_some()
+}
+
+/// Terminal-Ausgabe an den Kanal des neuen Fensters leiten (Gepuffertes zuerst)
+#[tauri::command]
+fn term_attach(state: State<'_, AppState>, tab: String, events: Channel<ssh::SshEvent>) -> bool {
+    state.relays.lock().unwrap().get(&tab).map(|r| r.attach(events)).is_some()
+}
+
+/// Web-Tab samt Seite in das Fenster des Aufrufers umhängen
+#[tauri::command]
+fn web_move(app: tauri::AppHandle, webview: tauri::Webview, tab: String) -> R<()> {
+    let wv = app.get_webview(&web::label(&tab)).ok_or("Web-Tab nicht gefunden")?;
+    wv.reparent(&webview.window()).map_err(|e| e.to_string())
+}
+
 fn main() {
     // Sync-Datei beim Start laden (aus den Einstellungen oder von der Befehlszeile)
     let mut settings = store::load_settings();
@@ -895,53 +1036,12 @@ fn main() {
             ext: Mutex::new(HashMap::new()),
             pending: Arc::new(Mutex::new(HashMap::new())),
             sync: Mutex::new(sync),
+            relays: Mutex::new(HashMap::new()),
+            handoff: Mutex::new(HashMap::new()),
         })
         .setup(|app| {
-            // macOS: Ampelknöpfe senkrecht mittig in der Kopfleiste (52 pt hoch, --toolbar-h in
-            // style.css) statt oben angeheftet. Geht nur über die Fensterkonfiguration; tao setzt
-            // die Position nach Größenänderung, Vollbild usw. selbst wieder.
-            // Linux/Windows bleiben bei new() (from_config setzt dort andere Grundwerte).
-            #[cfg(target_os = "macos")]
-            let wb = {
-                let cfg = tauri::utils::config::WindowConfig {
-                    label: "main".into(),
-                    traffic_light_position: Some(tauri::utils::config::LogicalPosition { x: TRAFFIC_X, y: TRAFFIC_Y }),
-                    ..Default::default()
-                };
-                tauri::window::WindowBuilder::from_config(app, &cfg)?
-            };
-            #[cfg(not(target_os = "macos"))]
-            let wb = tauri::window::WindowBuilder::new(app, "main");
-            let mut wb = wb
-                .title("C-Connect")
-                .inner_size(1280.0, 800.0)
-                .min_inner_size(640.0, 420.0);
-            // Keine eigene Titelleiste: die Kopfleiste der App übernimmt Ziehen und Fensterknöpfe.
-            // macOS behält die echten Ampelknöpfe über dem Inhalt.
-            #[cfg(target_os = "macos")]
-            {
-                wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                wb = wb.decorations(false);
-            }
-            #[cfg(target_os = "linux")]
-            {
-                let composited = gtk::gdk::Screen::default().map(|s| s.is_composited()).unwrap_or(false);
-                if composited && std::env::var_os("VM_NO_ROUNDED").is_none() {
-                    ROUNDED.store(true, std::sync::atomic::Ordering::Relaxed);
-                    wb = wb.transparent(true);
-                }
-            }
-            let rounded = ROUNDED.load(std::sync::atomic::Ordering::Relaxed);
-            if let Some(icon) = app.default_window_icon() {
-                wb = wb.icon(icon.clone())?;
-            }
-            let win = wb.build()?;
-            let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
-            let _ui = win.add_child(WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).auto_resize().transparent(rounded),
-                          LogicalPosition::new(0.0, 0.0), size)?;
+            create_window(app.handle(), "main", "ui", None, None)?;
+            let _ui = app.get_webview("ui").ok_or("Oberfläche fehlt")?;
             // macOS: Abfrage für selbst signierte Zertifikate der Web-Tabs einbinden
             #[cfg(target_os = "macos")]
             web::mac_tls::install(app.handle(), &_ui);
@@ -959,7 +1059,7 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 if let Some(c) = start_conflict {
                     tokio::time::sleep(Duration::from_secs(3)).await;
-                    let _ = handle.emit_to(EventTarget::webview("ui"), "sync-pulled", json!({"conflict": c}));
+                    emit_ui(&handle, "sync-pulled", json!({"conflict": c}));
                 }
                 loop {
                     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -975,14 +1075,14 @@ fn main() {
                     let state = handle.state::<AppState>();
                     let locked = state.secrets.vault.lock().unwrap().idle_check();
                     if locked {
-                        let _ = handle.emit_to(EventTarget::webview("ui"), "vault-changed", vault_status_of(&state));
+                        emit_ui(&handle, "vault-changed", vault_status_of(&state));
                     }
                 }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            ssh_algorithms,
+            ssh_algorithms, tab_detach, take_handoff, term_hold, term_attach, web_move,
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
             open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
             vault_change_password, vault_entries, sync_status, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,

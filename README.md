@@ -38,6 +38,22 @@ Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Un
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
 Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
+## Tabs ziehen und in eigene Fenster lösen
+
+Tabs lassen sich in der Leiste mit der Maus **umsortieren** (eine Linie zeigt die Einfügestelle).
+Wird ein Tab **aus der Leiste gezogen** (deutlich darüber oder darunter bzw. aus dem Fenster),
+öffnet er sich in einem **neuen Fenster** an der Stelle, wo er losgelassen wird:
+
+* **SSH und lokale Shell** ziehen samt laufender Sitzung um – Verlauf, Farben und Cursor bleiben,
+  Ausgaben während des Umzugs gehen nicht verloren; der Dateibereich bleibt verbunden.
+* **SFTP** und **Web-Oberflächen** ziehen ebenfalls ohne neue Anmeldung bzw. ohne Neuladen um.
+* **RDP/VNC** verbinden sich im neuen Fenster neu (der Server übernimmt die Sitzung).
+* Tabs externer Programme (TeamViewer, RDP im eigenen Fenster) bleiben, wo sie sind.
+
+Jedes Fenster hat die volle Oberfläche (Seitenleiste, eigene Tabs). Gespeicherte Änderungen
+erscheinen sofort in allen Fenstern. Ein Fenster zu schließen beendet nur die Sitzungen seiner
+Tabs; das Programm endet mit dem letzten Fenster.
+
 ## Schnellverbindung (ad hoc)
 
 **Strg+Umschalt+A** (macOS: Cmd+Umschalt+A), Menü **+ › Schnellverbindung** oder Rechtsklick

@@ -90,14 +90,14 @@ fn unique_download(name: &str) -> std::path::PathBuf {
     target
 }
 
-pub fn toast(app: &tauri::AppHandle, text: String) {
-    let _ = app.emit_to(EventTarget::webview("ui"), "toast", text);
+/// Meldung an das Fenster, in dem der Web-Tab liegt
+pub fn toast(app: &tauri::AppHandle, tab_label: &str, text: String) {
+    crate::emit_ui_of(app, tab_label, "toast", text);
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: String,
+pub fn open(app: &tauri::AppHandle, window: &tauri::Window, tab: &str, url: &str, rect: &Rect, user: String,
             password: Option<String>, pinned_pem: Option<String>) -> Result<(), String> {
-    let window = app.get_window("main").ok_or("Hauptfenster fehlt")?;
     let target = Url::parse(url).map_err(|e| format!("Ungültige Adresse: {e}"))?;
     let lbl = label(tab);
     if let Some(old) = app.get_webview(&lbl) {
@@ -109,6 +109,7 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
     let fill_target = target.clone();
     let creds = (user, password.unwrap_or_default());
     let app_dl = app.clone();
+    let lbl_dl = lbl.clone();
     let app_pop = app.clone();
     let tab_pop = tab_id.clone();
     let builder = WebviewBuilder::new(&lbl, WebviewUrl::External(target.clone()))
@@ -133,7 +134,7 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
                         (true, None) => "Download abgeschlossen (Ordner Downloads)".into(),
                         (false, _) => "Download fehlgeschlagen".into(),
                     };
-                    toast(&app_dl, text);
+                    toast(&app_dl, &lbl_dl, text);
                 }
                 _ => {}
             }
@@ -141,8 +142,7 @@ pub fn open(app: &tauri::AppHandle, tab: &str, url: &str, rect: &Rect, user: Str
         })
         .on_new_window(move |url, _features| {
             // Popups (z. B. Konsolenfenster) als eigenen Tab öffnen
-            let _ = app_pop.emit_to(EventTarget::webview("ui"), "web-popup",
-                                    json!({"tab": tab_pop, "url": url.to_string()}));
+            crate::emit_ui_of(&app_pop, &label(&tab_pop), "web-popup", json!({"tab": tab_pop, "url": url.to_string()}));
             tauri::webview::NewWindowResponse::Deny
         });
 
@@ -264,7 +264,7 @@ mod linux_tls {
                 let issuer: Option<String> = cert.property::<Option<String>>("issuer-name");
                 let until = cert.property::<Option<webkit2gtk::glib::DateTime>>("not-valid-after")
                     .and_then(|d| d.format("%d.%m.%Y").ok()).map(|s| s.to_string());
-                let _ = app.emit_to(EventTarget::webview("ui"), "web-tls", json!({
+                crate::emit_ui_of(&app, &label(&tab), "web-tls", json!({
                     "tab": tab, "uri": uri, "host": host, "pem": pem, "fingerprint": fp,
                     "reasons": reasons, "issuer": issuer, "until": until,
                     "changed": pinned.as_ref().map(|p| !p.trim().is_empty()).unwrap_or(false),
@@ -465,7 +465,7 @@ pub mod mac_tls {
                 -67843 | -67808 => "von einer unbekannten Stelle ausgestellt (z. B. selbst signiert)", // errSecNotTrusted, errSecCreateChainFailed
                 _ => "nicht vertrauenswürdig",
             };
-            let _ = app.emit_to(EventTarget::webview("ui"), "web-tls", json!({
+            crate::emit_ui_of(&app, &label(&tab), "web-tls", json!({
                 "tab": tab, "uri": uri, "host": host, "pem": der_to_pem(&der), "fingerprint": fp,
                 "reasons": [reason], "issuer": null, "until": null, "subject": subject,
                 "changed": pinned_fp.is_some(),
@@ -495,34 +495,50 @@ mod cert_tests {
 // solange ein Web-Tab sichtbar ist, und meldet „web-edge“, wenn die Maus den linken Rand
 // erreicht bzw. verlässt.
 
-static EDGE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Fenster, deren Oberfläche den Rand überwachen lässt (je Fenster ein Eintrag)
+static EDGE_WINDOWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 static EDGE_STARTED: std::sync::Once = std::sync::Once::new();
 
 /// Breite des Auslösebereichs in logischen Punkten
 const EDGE_PX: f64 = 6.0;
 
-pub fn edge_watch(app: &tauri::AppHandle, on: bool) {
-    use std::sync::atomic::Ordering;
-    EDGE_ON.store(on, Ordering::Relaxed);
-    if !on { return; }
+pub fn edge_watch(app: &tauri::AppHandle, window: &str, on: bool) {
+    {
+        let mut w = EDGE_WINDOWS.lock().unwrap();
+        w.retain(|l| l != window);
+        if on { w.push(window.to_string()); }
+        if !on { return; }
+    }
     let app = app.clone();
     EDGE_STARTED.call_once(move || {
         std::thread::spawn(move || {
-            let mut inside = false;
+            // zuletzt gemeldeter Zustand je Fenster
+            let mut inside: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(60));
-                let now = EDGE_ON.load(Ordering::Relaxed) && at_edge(&app).unwrap_or(false);
-                if now != inside {
-                    inside = now;
-                    let _ = app.emit_to(EventTarget::webview("ui"), "web-edge", inside);
+                let watched = EDGE_WINDOWS.lock().unwrap().clone();
+                inside.retain(|l, v| { let keep = watched.contains(l); if !keep && *v { emit_edge(&app, l, false); } keep });
+                for l in watched {
+                    let now = at_edge(&app, &l).unwrap_or(false);
+                    if inside.get(&l).copied().unwrap_or(false) != now {
+                        inside.insert(l.clone(), now);
+                        emit_edge(&app, &l, now);
+                    }
                 }
             }
         });
     });
 }
 
-fn at_edge(app: &tauri::AppHandle) -> Option<bool> {
-    let win = app.get_window("main")?;
+fn emit_edge(app: &tauri::AppHandle, window: &str, inside: bool) {
+    if let Some(ui) = app.get_window(window)
+        .and_then(|w| w.webviews().into_iter().find(|v| v.label() == "ui" || v.label().starts_with("ui-"))) {
+        let _ = app.emit_to(EventTarget::webview(ui.label()), "web-edge", inside);
+    }
+}
+
+fn at_edge(app: &tauri::AppHandle, window: &str) -> Option<bool> {
+    let win = app.get_window(window)?;
     if !win.is_focused().ok()? || win.is_minimized().ok()? { return Some(false); }
     let scale = win.scale_factor().ok()?;
     let s = win.inner_size().ok()?;

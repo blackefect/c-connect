@@ -137,7 +137,9 @@ pub fn run(app: tauri::AppHandle, tab: String, conn: Value, cols: u32, rows: u32
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
     app.state::<crate::AppState>().shells.lock().unwrap().insert(tab.clone(), tx.clone());
-    let _ = events.send(SshEvent::Connected);
+    let events = crate::ssh::Relay::new(events);
+    app.state::<crate::AppState>().relays.lock().unwrap().insert(tab.clone(), events.clone());
+    events.send(SshEvent::Connected);
 
     // Ausgabe der Shell → Terminal
     let ev_out = events.clone();
@@ -147,7 +149,7 @@ pub fn run(app: tauri::AppHandle, tab: String, conn: Value, cols: u32, rows: u32
         loop {
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => { let _ = ev_out.send(SshEvent::Data { b64: B64.encode(&buf[..n]) }); }
+                Ok(n) => ev_out.send(SshEvent::Data { b64: B64.encode(&buf[..n]) }),
             }
         }
         let _ = done_tx.send(());
@@ -180,7 +182,8 @@ pub fn run(app: tauri::AppHandle, tab: String, conn: Value, cols: u32, rows: u32
             Ok(st) => format!("Shell beendet (Status {}).", st.exit_code()),
             Err(e) => format!("Shell beendet ({e})."),
         };
-        let _ = events.send(SshEvent::Closed { reason });
+        events.send(SshEvent::Closed { reason });
+        app.state::<crate::AppState>().relays.lock().unwrap().remove(&tab);
     });
     Ok(())
 }

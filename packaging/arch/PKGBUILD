@@ -1,7 +1,7 @@
 # Arch Linux / Manjaro / EndeavourOS – Paket aus dem fertig gebauten Release-Programm.
 # Bauen: packaging/build-linux.sh arch   (ruft vorher „cargo build --release“ auf)
 pkgname=c-connect
-pkgver=2.7.6
+pkgver=2.7.7
 pkgrel=1
 pkgdesc="SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 arch=('x86_64')

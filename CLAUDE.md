@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.6`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.7`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
@@ -197,6 +197,19 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `russh::Preferred` (KEX-Erweiterungen `ext-info-*`/`kex-strict-*` werden immer angehängt),
   `ssh_algorithms` liefert der Oberfläche Vorgabe und alle Namen. Gilt für SSH, SFTP und
   Schlüssel-Übertragen (alle über `ssh::connect`). Getestet gegen das GitLab (172.20.40.20:22).
+- Mehrere Fenster (Tabs herauslösen): Hauptfenster `main` mit Oberfläche `ui`, weitere `win-N`
+  mit `ui-N` (`create_window()` in main.rs; Rechte in capabilities/default.json per `win-*`/`ui-*`).
+  Ereignisse an die Oberfläche nie mehr fest an „ui“: `emit_ui()` (alle Fenster) bzw.
+  `emit_ui_of(webview)` (Fenster eines Web-Tabs). Ablauf: `Tabs.detach()` → `tab.handoff()`
+  (SSH/Shell: `term_hold` puffert die Ausgabe im `ssh::Relay`, `termSnapshot()` sichert den
+  xterm-Inhalt als Escape-Folgen) → `tab_detach` legt die Beschreibung ab und öffnet das Fenster →
+  dort `take_handoff` → `Tabs.adopt()` (gleiche Tab-ID; `term_attach`, Web: `web_move` =
+  `Webview::reparent`); im alten Fenster `tab.release()` (räumt auf, ohne die Sitzung zu beenden).
+  Speichern meldet anderen Fenstern `state-changed` (→ `reloadFromBackend()`). Fenster schließen:
+  `onCloseRequested` schließt die Tabs (braucht `core:window:allow-destroy`).
+  Getestet (macOS) mit vorübergehendem Ablauf in der App: Shell und Web-Tab umgezogen, Inhalt,
+  Farben, Ausgabe während des Umzugs, Eingabe danach; Schließen beendet die Shell, letztes Fenster
+  beendet das Programm.
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 

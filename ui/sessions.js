@@ -2,8 +2,9 @@
 // Sitzungen in Tabs: SSH (+ Dateien), SFTP, RDP/VNC im Tab, externe Programme, TeamViewer, Web
 
 class Tab {
-  constructor(conn, title) {
-    this.id = 't' + uid().slice(0, 16);
+  // id: beim Umzug in ein anderes Fenster behält der Tab seine Kennung (Sitzungen im Programmkern)
+  constructor(conn, title, id) {
+    this.id = id || 't' + uid().slice(0, 16);
     this.conn = conn;
     this.title = title || conn.name;
     this.pane = h('div', {class: 'pane'});
@@ -13,6 +14,67 @@ class Tab {
   setOffline(v) { this.offline = v; Tabs.renderBar(); }
   activate() {} deactivate() {} close() {}
   subtitle() { return describe(this.conn); }
+  // Umzug in ein anderes Fenster: handoff() liefert, was das neue Fenster braucht,
+  // release() räumt hier auf, ohne die Sitzung zu beenden; resume(), falls der Umzug scheitert.
+  async handoff() { return {}; }
+  release() { this.close(); }
+  resume() {}
+}
+
+// ---------- Terminal-Inhalt für den Umzug in ein anderes Fenster ----------
+// Gibt Verlauf und Bildschirm samt Farben, Cursor und Terminal-Modi als Escape-Folgen aus.
+function termSnapshot(term) {
+  const sgrOf = c => {
+    let s = '';
+    if (c.isBold()) s += ';1';
+    if (c.isDim()) s += ';2';
+    if (c.isItalic()) s += ';3';
+    if (c.isUnderline()) s += ';4';
+    if (c.isBlink && c.isBlink()) s += ';5';
+    if (c.isInverse()) s += ';7';
+    if (c.isInvisible()) s += ';8';
+    if (c.isStrikethrough && c.isStrikethrough()) s += ';9';
+    const col = (rgb, pal, v, base) => rgb ? `;${base};2;${v >> 16 & 255};${v >> 8 & 255};${v & 255}` : pal ? `;${base};5;${v}` : '';
+    s += col(c.isFgRGB(), c.isFgPalette(), c.getFgColor(), 38);
+    s += col(c.isBgRGB(), c.isBgPalette(), c.getBgColor(), 48);
+    return s;
+  };
+  const ser = buf => {
+    const cell = buf.getNullCell(), rows = [];
+    for (let y = 0; y < buf.length; y++) {
+      const line = buf.getLine(y);
+      if (!line) { rows.push(''); continue; }
+      let end = line.length;
+      while (end > 0) {
+        const c = line.getCell(end - 1, cell);
+        if (c && !c.getChars().trim() && c.isBgDefault() && !c.isInverse()) end--; else break;
+      }
+      let out = '', last = '';
+      for (let x = 0; x < end; x++) {
+        const c = line.getCell(x, cell);
+        if (!c || c.getWidth() === 0) continue;
+        const sgr = sgrOf(c);
+        if (sgr !== last) { out += `\x1b[0${sgr}m`; last = sgr; }
+        out += c.getChars() || ' ';
+      }
+      rows.push(last ? out + '\x1b[0m' : out);
+    }
+    return rows.join('\r\n');
+  };
+  const b = term.buffer, alt = b.active.type === 'alternate';
+  let s = ser(b.normal);
+  if (alt) s += '\x1b[?1049h\x1b[H' + ser(b.alternate);
+  s += `\x1b[${b.active.cursorY + 1};${b.active.cursorX + 1}H`;
+  const m = term.modes;
+  if (m.applicationCursorKeysMode) s += '\x1b[?1h';
+  if (m.applicationKeypadMode) s += '\x1b=';
+  if (m.bracketedPasteMode) s += '\x1b[?2004h';
+  if (m.sendFocusMode) s += '\x1b[?1004h';
+  if (m.insertMode) s += '\x1b[4h';
+  if (!m.wraparoundMode) s += '\x1b[?7l';
+  const mouse = {x10: 9, vt200: 1000, drag: 1002, any: 1003}[m.mouseTrackingMode];
+  if (mouse) s += `\x1b[?${mouse}h\x1b[?1006h`;
+  return s;
 }
 
 function statusPage({icon, title, text, buttons = [], log}) {
@@ -81,8 +143,8 @@ async function handlePrompt(tab, ev) {
 
 // ---------- SSH ----------
 class SshTab extends Tab {
-  constructor(conn) {
-    super(conn);
+  constructor(conn, adopt = null) {
+    super(conn, null, adopt && adopt.id);
     this.kind = 'ssh'; this.running = false;
     this.local = conn.type === 'shell';   // lokale Shell: gleicher Terminal-Tab, ohne SSH und Dateibereich
     this.termWrap = h('div', {class: 'term-wrap'});
@@ -130,7 +192,50 @@ class SshTab extends Tab {
     this.onTheme = () => this.applyPrefs();
     document.addEventListener('themechange', this.onTheme);
     Broadcast.register(this);
-    this.start();
+    if (adopt) this.adopt(adopt); else this.start();
+  }
+  // ---- Umzug in ein anderes Fenster ----
+  async handoff() {
+    if (this.connecting) throw new Error('Die Verbindung wird gerade aufgebaut – bitte kurz warten.');
+    const d = {files: !!this.files, filesState: this.files ? this.files.state() : null};
+    // Ausgabe im Programmkern zurückhalten, letzte Ausgabe noch ins Terminal schreiben, dann Inhalt sichern
+    if (this.running) this.holding = await invoke('term_hold', {tab: this.id});
+    d.running = !!this.holding;
+    await new Promise(r => setTimeout(r, 60));
+    await new Promise(r => this.term.write('', r));
+    d.snapshot = termSnapshot(this.term);
+    return d;
+  }
+  resume() {
+    if (!this.holding) return;
+    this.holding = false;
+    const ch = new Channel();
+    ch.onmessage = ev => this.onEvent(ev);
+    invoke('term_attach', {tab: this.id, events: ch});
+  }
+  release() {
+    this.disposed = true;
+    Broadcast.unregister(this);
+    document.removeEventListener('themechange', this.onTheme);
+    this.term.dispose();
+    if (this.files) this.files.closed = true;
+  }
+  async adopt(d) {
+    if (d.files !== !!this.files) this.setFiles(d.files);
+    // erst einpassen (richtige Spaltenzahl), dann den bisherigen Inhalt schreiben
+    await new Promise(r => setTimeout(r, 120));
+    this.refit();
+    this.term.write(d.snapshot || '');
+    if (!d.running) { this.setOffline(true); this.showEndPrompt('', false); if (this.files) this.files.detach('Die Sitzung ist beendet.'); return; }
+    const ch = new Channel();
+    ch.onmessage = ev => this.onEvent(ev);
+    this.running = true;
+    let ok = false;
+    try { ok = await invoke('term_attach', {tab: this.id, events: ch}); } catch {}
+    if (!ok) { this.ended('Die Sitzung wurde während des Umzugs beendet.', false); return; }
+    invoke('ssh_resize', {tab: this.id, cols: this.term.cols, rows: this.term.rows});
+    if (this.files) d.filesState && d.filesState.ready ? this.files.adoptState(d.filesState) : this.files.attachShared();
+    Broadcast.refresh();
   }
   async copySelection() {
     const t = this.term.getSelection();
@@ -330,6 +435,12 @@ class FilesPanel {
     this.owner.setLoading(false);
   }
   detach(text) { this.showMsg(text); }
+  state() { return {ready: this.ready, home: this.home, path: this.path, showHidden: this.showHidden}; }
+  // Sitzung im Programmkern besteht weiter: nur Anzeige wiederherstellen
+  adoptState(st) {
+    this.home = st.home; this.showHidden = !!st.showHidden;
+    this.showBrowser(); this.navigate(st.path || st.home, false);
+  }
   async navigate(path, remember = true) {
     try {
       const res = await invoke('sftp_list', {tab: this.tab, path});
@@ -422,14 +533,17 @@ class FilesPanel {
 }
 
 class SftpTab extends Tab {
-  constructor(conn) {
-    super(conn);
+  constructor(conn, adopt = null) {
+    super(conn, null, adopt && adopt.id);
     this.kind = 'sftp';
     this.files = new FilesPanel(this, conn, {compact: false});
     this.pane.append(this.files.wrap);
-    this.files.connectOwn();
+    if (adopt && adopt.filesState && adopt.filesState.ready) this.files.adoptState(adopt.filesState);
+    else this.files.connectOwn();
   }
   close() { this.files.close(); }
+  async handoff() { return {filesState: this.files.state()}; }
+  release() { this.files.closed = true; }
 }
 
 // ---------- RDP/VNC im Tab (eingebautes Modul vm-remote, Guacamole-Protokoll) ----------
@@ -612,6 +726,8 @@ class GuacTab extends Tab {
   }
   deactivate() { if (App.immersiveTab === this) App.leaveImmersive(); }
   close() { try { this.client && this.client.disconnect(); } catch {} invoke('guac_close', {tab: this.id}); }
+  // RDP/VNC verbindet im neuen Fenster neu (der Server übernimmt die Sitzung)
+  async handoff() { return {password: this.password || null}; }
 }
 
 // Pixeldichte ändert sich (Fenster auf anderen Bildschirm gezogen) – RDP-Tabs anpassen
@@ -672,13 +788,15 @@ class ExtTab extends Tab {
     } else if (ev.type === 'error') { this.running = false; this.setOffline(true); this.render(ev.message); }
   }
   close() { if (this.running && this.conn.type !== 'teamviewer') invoke('ext_stop', {tab: this.id}); }
+  async handoff() { throw new Error('Externe Programme laufen in eigenen Fenstern – dieser Tab bleibt hier.'); }
 }
 
 // ---------- Web-Oberflächen ----------
 class WebTab extends Tab {
-  constructor(conn, url, title) {
-    super(conn, title);
+  constructor(conn, url, title, adopt = null) {
+    super(conn, title, adopt && adopt.id);
     this.kind = 'web'; this.url = url || conn.host; this.opened = false; this.statusShown = false;
+    this.adopted = !!(adopt && adopt.opened);   // Seite besteht schon und zieht aus einem anderen Fenster um
     this.host = h('div', {class: 'web-host'});
     this.statusWrap = h('div', {style: {flex: 1, display: 'none'}});
     this.pane.append(this.host, this.statusWrap);
@@ -726,7 +844,7 @@ class WebTab extends Tab {
   active() { return Tabs.active === this; }
   async activate() {
     webEdgeWatch();
-    if (!this.opened) { this.opened = true; await this.open(); }
+    if (!this.opened) { this.opened = true; await (this.adopted ? this.moveHere() : this.open()); }
     this.syncVisible(); this.sendBounds();
     if (document.body.classList.contains('side-open')) this.freeze();
   }
@@ -739,6 +857,18 @@ class WebTab extends Tab {
     this.setLoading(false);
     this.syncVisible();
   }
+  // Seite aus dem anderen Fenster übernehmen (ohne Neuladen)
+  async moveHere() {
+    this.adopted = false;
+    try { await invoke('web_move', {tab: this.id}); this.setOffline(false); }
+    catch (e) { this.opened = false; this.showStatus('Die Seite konnte nicht übernommen werden:\n' + e, [{label: 'Neu laden', kind: 'suggested', action: () => { this.hideStatus(); this.activate(); }}]); }
+  }
+  async handoff() {
+    if (this.opened) await invoke('web_show', {tab: this.id, visible: false});
+    return {url: this.url, opened: this.opened && !this.statusShown};
+  }
+  release() { if (!this.opened || this.statusShown) this.close(); }
+  resume() { this.syncVisible(); }
   sendBounds() { if (this.opened && this.active() && this.host.offsetWidth) invoke('web_bounds', {tab: this.id, rect: this.rect()}); }
   syncVisible() { if (this.opened) invoke('web_show', {tab: this.id, visible: this.active() && !this.statusShown && !overlayCount && !this.frozen}); }
   deactivate() {

@@ -214,6 +214,16 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .tab .tx:hover { background: var(--hover); }
 .tab .tx svg.i { width: 12px; height: 12px; stroke-width: 2; }
 .tab.offline .tt { opacity: .6; font-style: italic; }
+/* Tabs ziehen: Umsortieren und Herauslösen in ein eigenes Fenster */
+.tab { touch-action: none; }
+.tab.drag-src { opacity: .35; }
+.tab.drop-before::after, .tab.drop-after::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--accent); }
+.tab.drop-before::after { left: -3px; }
+.tab.drop-after::after { right: -3px; }
+.tab-ghost { position: fixed; z-index: 10000; pointer-events: none; margin: 0; background: var(--bg); color: var(--fg); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.25), 0 0 0 .5px color-mix(in srgb, var(--fg) 15%, transparent); transition: transform .12s, opacity .12s; }
+.tab-ghost .tx { display: none; }
+.tab-ghost.out { transform: scale(.94); opacity: .85; }
 .tab.loading .ti { animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .3; } }
 .tab.overview { flex: 0 0 40px; min-width: 40px; padding: 0; }

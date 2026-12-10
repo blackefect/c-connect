@@ -472,6 +472,9 @@ async function reloadFromBackend() {
   renderTree(); updateOverview(); updateVaultButton();
 }
 
+// Änderung aus einem anderen Fenster dieses Programms: still neu laden
+listen('state-changed', () => { reloadFromBackend().catch(err => invoke('ui_log', {msg: 'Neuladen: ' + err})); });
+
 listen('sync-pulled', async e => {
   try { await reloadFromBackend(); } catch (err) { invoke('ui_log', {msg: 'Sync-Neuladen: ' + err}); }
   const c = e.payload && e.payload.conflict;
