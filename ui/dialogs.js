@@ -343,7 +343,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
         h('span', {class: 'mono'}, n), def.includes(n) ? null : h('span', {class: 'dim small'}, 'nicht Standard'))));
       const listRow = h('div', {class: 'row stack'}, list);
       const sel = selectEl([['', 'Standard'], ['custom', 'Eigene Auswahl']], saved ? 'custom' : '', () => { listRow.classList.toggle('hidden', !sel.value); summary(); });
-      const head = row(title, '', sel);
+      const head = row(title, '…', sel); // Untertitel nötig, sonst legt row() kein .s an (summary() schreibt hinein)
       const summary = () => {
         const n = boxes.filter(b => b.checked).length;
         head.querySelector('.s').textContent = sel.value ? `${n} von ${all.length} erlaubt` : `Vorgabe: ${def.length} Verfahren`;
