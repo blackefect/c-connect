@@ -547,6 +547,8 @@ class SftpTab extends Tab {
 }
 
 // ---------- RDP/VNC im Tab (eingebautes Modul vm-remote, Guacamole-Protokoll) ----------
+// Cmd+Taste, die unter macOS als Strg+Taste an den RDP-Server geht (Keysyms a c f s v x y z)
+const CMD_AS_CTRL = new Set([0x61, 0x63, 0x66, 0x73, 0x76, 0x78, 0x79, 0x7a]);
 class GuacTab extends Tab {
   constructor(conn, password) {
     super(conn);
@@ -604,13 +606,43 @@ class GuacTab extends Tab {
     const send = state => client.sendMouseState(state, true);
     if (mouse.onEach) mouse.onEach(['mousedown', 'mouseup', 'mousemove'], e => send(e.state));
     else mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = send;
+    this.lastClip = null;   // neue Sitzung: der Server kennt die Zwischenablage noch nicht
+    this.swallow = new Set(); this.cmd = null;
     const kb = this.keyboard = new G.Keyboard(this.box);
+    // macOS + RDP: Cmd+Buchstabe wie Strg+Buchstabe (Kopieren, Einfügen, …), Cmd allein wie bisher
+    const macCmd = S.platform === 'macos' && this.isRdp();
+    const isCmd = ks => ks === 0xffe7 || ks === 0xffe8;
     kb.onkeydown = ks => {
       if (kb.modifiers.ctrl && kb.modifiers.alt && ks === 0xff0d) { App.toggleImmersive(this); return false; }
+      this.swallow.delete(ks);   // macOS liefert bei gedrückter Cmd-Taste nicht immer ein keyup
+      if (macCmd && isCmd(ks)) { this.cmd = {ks, state: 'held'}; return false; }   // erst zurückhalten
+      if (this.cmd && this.cmd.state !== 'sent') {
+        const lower = ks >= 0x41 && ks <= 0x5a ? ks + 0x20 : ks;
+        if (CMD_AS_CTRL.has(lower)) {
+          this.cmd.state = 'used'; this.swallow.add(ks);
+          if (lower === 0x76) this.paste(true); else this.sendCtrl(lower);
+          return false;
+        }
+        client.sendKeyEvent(1, this.cmd.ks); this.cmd.state = 'sent';   // andere Taste: Cmd wie bisher weitergeben
+      }
+      // Einfügen (Strg+V, Umschalt+Einfg): erst die Zwischenablage übertragen, dann die Tasten
+      const ctrlV = kb.modifiers.ctrl && !kb.modifiers.alt && (ks === 0x76 || ks === 0x56);
+      if (ctrlV || (kb.modifiers.shift && !kb.modifiers.ctrl && ks === 0xff63)) {
+        this.swallow.add(ks); this.paste(false, ctrlV ? 0x76 : 0xff63); return false;
+      }
       client.sendKeyEvent(1, ks); return false;
     };
-    kb.onkeyup = ks => client.sendKeyEvent(0, ks);
-    this.box.addEventListener('blur', () => kb.reset());
+    kb.onkeyup = ks => {
+      if (this.swallow.delete(ks)) return;
+      if (this.cmd && isCmd(ks)) {
+        const st = this.cmd.state; this.cmd = null;
+        if (st === 'sent') client.sendKeyEvent(0, ks);
+        else if (st === 'held') { client.sendKeyEvent(1, ks); client.sendKeyEvent(0, ks); }
+        return;
+      }
+      client.sendKeyEvent(0, ks);
+    };
+    this.box.addEventListener('blur', () => { kb.reset(); this.cmd = null; this.swallow.clear(); });
     // eigene Anweisungen von vm-remote abfangen (der Client hat oninstruction gerade gesetzt)
     const orig = tunnel.oninstruction;
     tunnel.oninstruction = (op, args) => {
@@ -696,6 +728,7 @@ class GuacTab extends Tab {
     this.client = null; this.display = null;
     this.start();
   }
+  // lokale Zwischenablage an den Server geben; true, wenn sie sich geändert hat und übertragen wurde
   async pushClipboard() {
     try {
       const t = await clip.readText();
@@ -703,8 +736,29 @@ class GuacTab extends Tab {
         this.lastClip = t;
         const w = new Guacamole.StringWriter(this.client.createClipboardStream('text/plain'));
         w.sendText(t); w.sendEnd();
+        return true;
       }
     } catch {}
+    return false;
+  }
+  // Strg+Taste an den Server (für Cmd+Taste unter macOS)
+  sendCtrl(ks) {
+    const c = this.client; if (!c) return;
+    c.sendKeyEvent(1, 0xffe3); c.sendKeyEvent(1, ks); c.sendKeyEvent(0, ks); c.sendKeyEvent(0, 0xffe3);
+  }
+  // Einfügen: zuerst die aktuelle Zwischenablage übertragen und dem Server kurz Zeit geben, sie zu
+  // übernehmen (RDP: die Formatliste läuft über einen eigenen Kanal, die Tasten über den Eingabeweg) –
+  // sonst fügt er noch den alten Inhalt ein. Danach die Tasten; die gedrückte Modifikatortaste
+  // ergänzen, falls der Nutzer sie inzwischen losgelassen hat.
+  async paste(fromCmd, ks = 0x76) {
+    if (await this.pushClipboard()) await new Promise(r => setTimeout(r, 150));
+    const c = this.client, kb = this.keyboard; if (!c) return;
+    if (fromCmd) { this.sendCtrl(ks); return; }
+    const mod = ks === 0xff63 ? 0xffe1 : 0xffe3;
+    const held = ks === 0xff63 ? kb.modifiers.shift : kb.modifiers.ctrl;
+    if (!held) c.sendKeyEvent(1, mod);
+    c.sendKeyEvent(1, ks); c.sendKeyEvent(0, ks);
+    if (!held) c.sendKeyEvent(0, mod);
   }
   fail(text, error = true) {
     if (this.failed) return;

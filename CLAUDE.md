@@ -34,7 +34,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.8`).
+- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.9`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
