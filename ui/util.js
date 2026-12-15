@@ -81,6 +81,8 @@ function termLinkProvider(term, handlers) {
 // Fehler der Oberfläche ins Programmprotokoll
 window.addEventListener('error', e => invoke('ui_log', {msg: `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`}));
 window.addEventListener('unhandledrejection', e => invoke('ui_log', {msg: 'Unbehandelt: ' + (e.reason && e.reason.stack || e.reason)}));
+// Von der Content-Security-Policy (tauri.conf.json) Blockiertes im Log festhalten
+document.addEventListener('securitypolicyviolation', e => invoke('ui_log', {msg: `CSP blockiert: ${e.violatedDirective} ${e.blockedURI || ''} (${(e.sourceFile || '').split('/').pop()}:${e.lineNumber})`}));
 
 const S = {             // globaler Programmzustand
   data: null, settings: {}, customThemes: {}, icons: {}, iconNames: [], platform: 'linux',
