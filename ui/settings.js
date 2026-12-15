@@ -98,7 +98,7 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
     const pv = h('div', {class: 'tp'});
     function preview() {
       const accFg = st.dark ? st.bg : '#ffffff';
-      const span = (i, txt, bold) => `<span style="color:${st.palette[i]};${bold ? 'font-weight:bold' : ''}">${txt}</span>`;
+      const span = (i, txt, bold) => `<span style="color:${cssColor(st.palette[i])};${bold ? 'font-weight:bold' : ''}">${txt}</span>`;
       clear(pv).append(
         h('div', {class: 'tps', style: {background: st.sidebar, color: st.fg}}, h('b', {}, 'Verbindungen'),
           h('div', {class: 'tpc', style: {background: st.card, marginTop: '6px'}}, 'Server 1'), h('div', {style: {padding: '4px 10px'}}, 'Server 2')),
@@ -106,9 +106,9 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
           h('div', {style: {display: 'flex', gap: '8px'}}, h('div', {class: 'tpc', style: {background: st.card, flex: 1}}, 'Server 1'), h('div', {class: 'tpa', style: {background: st.accent, color: accFg}}, 'Verbinden')),
           h('pre', {style: {background: st.bg, color: st.fg}, html:
             `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ ls --color\n${span(12, 'Ordner', 1)}  ${span(10, 'skript.sh', 1)}  datei.txt  ${span(14, 'link', 1)}  ${span(1, 'fehler.log')}\n` +
-            st.palette.slice(0, 8).map(c => `<span style="background:${c}">   </span>`).join('') + '  normal\n' +
-            st.palette.slice(8).map(c => `<span style="background:${c}">   </span>`).join('') + '  hell\n' +
-            `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ <span style="background:${st.cursor}"> </span>`})));
+            st.palette.slice(0, 8).map(c => `<span style="background:${cssColor(c)}">   </span>`).join('') + '  normal\n' +
+            st.palette.slice(8).map(c => `<span style="background:${cssColor(c)}">   </span>`).join('') + '  hell\n' +
+            `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ <span style="background:${cssColor(st.cursor)}"> </span>`})));
     }
     const colorInputs = {}, palInputs = [];
     const dark = switchEl(st.dark, v => { st.dark = v; preview(); });

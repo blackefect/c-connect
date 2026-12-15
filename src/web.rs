@@ -53,10 +53,21 @@ pub fn autofill_js(user: &str, pass: &str, force: bool) -> String {
         .replace("__FORCE__", if force { "true" } else { "false" })
 }
 
-/// Zugang in die gerade angezeigte Seite eintragen (vom Nutzer ausgelöst).
-pub fn fill(app: &tauri::AppHandle, tab: &str, user: &str, pass: &str) -> Result<(), String> {
+/// Zugang in die gerade angezeigte Seite eintragen (vom Nutzer ausgelöst). Gehört die Seite nicht
+/// zum Host der Verbindung (`expect`, z. B. nach einer Weiterleitung), wird nichts eingetragen und
+/// der fremde Host zurückgegeben – die Oberfläche fragt nach und ruft mit `any_host` erneut auf.
+pub fn fill(app: &tauri::AppHandle, tab: &str, expect: &str, any_host: bool, user: &str, pass: &str)
+            -> Result<Option<String>, String> {
     let wv = app.get_webview(&label(tab)).ok_or("Webansicht nicht gefunden")?;
-    wv.eval(autofill_js(user, pass, true)).map_err(|e| e.to_string())
+    if !any_host {
+        let current = wv.url().map_err(|e| e.to_string())?;
+        let own = Url::parse(expect).map(|t| same_host(&current, &t)).unwrap_or(false);
+        if !own {
+            return Ok(Some(current.host_str().unwrap_or("unbekannt").to_string()));
+        }
+    }
+    wv.eval(autofill_js(user, pass, true)).map_err(|e| e.to_string())?;
+    Ok(None)
 }
 
 #[derive(Serialize, Clone)]

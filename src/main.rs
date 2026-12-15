@@ -807,12 +807,13 @@ async fn web_close(app: tauri::AppHandle, tab: String) {
 }
 
 #[tauri::command]
-async fn web_fill(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, cred: String, user: String) -> R<()> {
+async fn web_fill(app: tauri::AppHandle, state: State<'_, AppState>, tab: String, cred: String, user: String,
+                  url: String, any_host: Option<bool>) -> R<Option<String>> {
     let password = state.secrets.get(&format!("cred:{cred}")).await?.unwrap_or_default();
     if user.is_empty() && password.is_empty() {
         return Err("Der Zugang enthält weder Benutzer noch Passwort.".into());
     }
-    web::fill(&app, &tab, &user, &password)
+    web::fill(&app, &tab, &url, any_host.unwrap_or(false), &user, &password)
 }
 
 #[tauri::command]

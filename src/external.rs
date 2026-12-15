@@ -1,7 +1,9 @@
 //! Externe Programme: FreeRDP / mstsc, TigerVNC und TeamViewer.
-//! Passwörter werden nie auf der Kommandozeile übergeben (dort wären sie für
-//! andere Prozesse sichtbar): FreeRDP 3 liest sie über stdin, TigerVNC aus einer
-//! privaten Passwortdatei, TeamViewer bekommt sie über die Zwischenablage.
+//! Passwörter möglichst nicht auf der Kommandozeile (dort wären sie für andere Prozesse
+//! sichtbar): FreeRDP 3 liest sie über stdin, TigerVNC aus einer privaten Passwortdatei,
+//! TeamViewer bekommt sie über die Zwischenablage. Ausnahme: das alte FreeRDP 2 kennt keine
+//! verlässliche Übergabe über stdin (es fragt dort Domäne und Passwort einzeln ab) und bekommt
+//! das Passwort deshalb weiterhin als /p:.
 
 use crate::AppState;
 use crate::ssh::split_host;
@@ -128,8 +130,10 @@ fn plan(conn: &Value, password: Option<&str>, fullscreen: bool) -> Result<Plan, 
             if let Some(pw) = password { args.push(format!("/p:{pw}")); }
             let label = format!("{} {host}:{port}", program.file_name().unwrap().to_string_lossy());
             if version == 3 {
-                // Argumente inkl. Passwort über stdin, damit sie nicht in `ps` stehen
-                Ok(Plan { program, args: vec!["/args-from:stdin".into()], stdin: Some(args.join("\n") + "\n"),
+                // Argumente inkl. Passwort über stdin, damit sie nicht in `ps` stehen – je Zeile eines,
+                // also dürfen Name, Benutzer & Co. keinen Zeilenumbruch enthalten (sonst neue Optionen)
+                let lines: Vec<String> = args.iter().map(|a| a.replace(['\r', '\n'], " ")).collect();
+                Ok(Plan { program, args: vec!["/args-from:stdin".into()], stdin: Some(lines.join("\n") + "\n"),
                           label, cleanup: None })
             } else {
                 Ok(Plan { program, args, stdin: None, label, cleanup: None })

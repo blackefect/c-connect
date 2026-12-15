@@ -186,13 +186,19 @@ pub fn save_theme(stem: Option<String>, theme: &Value) -> Result<String, String>
             s
         }
     };
+    let stem = theme_file_stem(&stem)?;
     std::fs::write(dir.join(format!("{stem}.json")), serde_json::to_string_pretty(theme).unwrap())
         .map_err(|e| e.to_string())?;
     Ok(format!("custom:{stem}"))
 }
 
+/// Nur der Dateiname-Teil eines Theme-Namens – kein Pfad, kein „..“ (Datei bleibt in themes/)
+fn theme_file_stem(stem: &str) -> Result<String, String> {
+    Path::new(stem).file_name().map(|n| n.to_string_lossy().to_string()).ok_or_else(|| "Ungültiger Theme-Name".into())
+}
+
 pub fn delete_theme(stem: &str) -> Result<(), String> {
-    let p = themes_dir().join(format!("{}.json", Path::new(stem).file_name().unwrap().to_string_lossy()));
+    let p = themes_dir().join(format!("{}.json", theme_file_stem(stem)?));
     if p.exists() {
         std::fs::remove_file(p).map_err(|e| e.to_string())?;
     }
@@ -317,4 +323,15 @@ pub fn prepare_import(bundle: &Value) -> Result<(Value, Vec<(String, String)>), 
         }
     }
     Ok((data, map))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn theme_file_stem_bleibt_im_ordner() {
+        assert_eq!(super::theme_file_stem("mein-theme").unwrap(), "mein-theme");
+        assert_eq!(super::theme_file_stem("../../etc/passwd").unwrap(), "passwd");
+        assert!(super::theme_file_stem("..").is_err());
+        assert!(super::theme_file_stem("").is_err());
+    }
 }

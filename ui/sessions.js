@@ -951,9 +951,16 @@ class WebTab extends Tab {
       {label: 'Passworttresor öffnen', icon: 'lock', action: () => openVaultManager()},
     ]);
   }
-  async fill(c) {
+  async fill(c, anyHost = false) {
     try {
-      await withUnlock(() => invoke('web_fill', {tab: this.id, cred: c.id, user: c.user || ''}));
+      const foreign = await withUnlock(() => invoke('web_fill', {tab: this.id, cred: c.id, user: c.user || '', url: this.url, anyHost}));
+      if (foreign) {
+        // Seite gehört nicht zur Verbindung (z. B. Weiterleitung auf eine Anmeldeseite) – nachfragen
+        if (await confirmBox('Zugang auf fremder Seite eintragen?',
+          `Die angezeigte Seite gehört zu „${foreign}“, nicht zu dieser Verbindung. Benutzer und Passwort von „${c.name}“ trotzdem dort eintragen?`,
+          'Eintragen', true)) return this.fill(c, true);
+        return;
+      }
       toast(`Zugang „${c.name}“ eingetragen`);
     } catch (e) { toast('Ausfüllen fehlgeschlagen: ' + e); }
   }

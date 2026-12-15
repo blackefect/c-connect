@@ -311,8 +311,9 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   }
   function termPreview() {
     const tp = termPrefs(termValues()), t = tp.theme, p = t.palette;
-    const span = (i, txt, bold) => `<span style="color:${p[i]};${bold ? 'font-weight:bold' : ''}">${txt}</span>`;
-    const cur = {block: `background:${t.cursor || t.fg}`, underline: `border-bottom:2px solid ${t.cursor || t.fg}`, bar: `border-left:2px solid ${t.cursor || t.fg}`}[tp.cursorStyle];
+    const span = (i, txt, bold) => `<span style="color:${cssColor(p[i])};${bold ? 'font-weight:bold' : ''}">${txt}</span>`;
+    const cc = cssColor(t.cursor || t.fg);
+    const cur = {block: `background:${cc}`, underline: `border-bottom:2px solid ${cc}`, bar: `border-left:2px solid ${cc}`}[tp.cursorStyle];
     Object.assign(tPreview.style, {background: t.bg, color: t.fg, fontFamily: tp.fontFamily, fontSize: tp.fontSize + 'px', lineHeight: tp.lineHeight});
     tPreview.innerHTML = `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ ls --color\n${span(12, 'Ordner', 1)}  ${span(10, 'skript.sh', 1)}  datei.txt  ${span(1, 'fehler.log')}\n` +
       `${span(10, 'test@server', 1)}:${span(12, '~', 1)}$ <span style="${cur}">&nbsp;</span>`;
