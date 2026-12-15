@@ -35,11 +35,11 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Git und Releases
 - **Nur noch GitHub** (seit 2026-12-15, Wunsch des Nutzers): Code, Releases und Pakete. Das frühere
   selbst gehostete GitLab wird nicht mehr genutzt – nichts mehr dorthin pushen oder hochladen.
-- Öffentlich auf GitHub: `git@github.com:blackefect/c-connect.git` (Remote `github`), MIT-Lizenz.
+- Öffentlich auf GitHub: `git@github.com:blackefect/c-connect.git` (Remote `origin`), MIT-Lizenz.
   Pushen auf GitHub nur aus der Shell des Nutzers (Schlüssel `~/.ssh/github`).
 - Einziger Branch: **`main`** (seit 2026-12-15; bis dahin `sync-und-tresor`, von dort wurden die Releases
   bis einschließlich 2.8.1 getaggt – der Branch ist gelöscht, sein Stand steckt vollständig in `main`).
-  Der frühere Remote `origin` (GitLab) ist entfernt.
+  Der frühere GitLab-Remote ist entfernt; `origin` zeigt seit 2026-12-15 auf GitHub.
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.*.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
