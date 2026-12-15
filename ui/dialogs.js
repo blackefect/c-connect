@@ -648,7 +648,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       if (color) result.color = color;
       Object.assign(result, termValues());
       if (cmdPicker.values().length) result.cmdGroups = cmdPicker.values();
-      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
+      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
       try { await onSave(result, '', false); }
       catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
       return;
@@ -686,8 +686,9 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     if (k !== 'web' && credValue && credValue !== 'inherit') result.cred = credValue;
     if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
+    if (k === 'rdp' && d.rdpCert && d.type === 'rdp' && d.host === hv && (+d.port || DEFAULT_PORTS.rdp) === p) result.rdpCert = d.rdpCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred() && credValue !== 'none';
     // „Keine Zugangsdaten“: ein bisher gespeichertes eigenes Passwort entfernen
     const dropPw = credValue === 'none' && hasPw;

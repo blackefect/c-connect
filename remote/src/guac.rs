@@ -86,6 +86,7 @@ impl InParser {
                 }
                 "end" => self.clip.remove(&el[1]).map(Input::Clipboard),
                 "disconnect" => Some(Input::Disconnect),
+                "x-trust" => Some(Input::Trust(el.get(1).map(String::as_str) == Some("1"))),
                 "sync" => Some(Input::Ack(num(1) as u64)),
                 _ => None,
             };
@@ -339,6 +340,13 @@ fn jpeg(rgb: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trust_antwort() {
+        let mut parser = InParser::default();
+        let (mut evs, mut replies) = (Vec::new(), Vec::new());
+        parser.feed(&(encode(&["x-trust", "1"]) + &encode(&["x-trust", "0"])), &mut evs, &mut replies);
+        assert!(matches!(evs.as_slice(), [Input::Trust(true), Input::Trust(false)]));
+    }
     #[test]
     fn roundtrip() {
         let e = encode(&["key", "äöü", ""]);

@@ -54,6 +54,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
                 Some(Input::Clipboard(t)) => { let _ = vnc.input(X11Event::CopyText(t)).await; }
                 Some(Input::Size { w, h }) => want_size = Some((w, h)),
                 Some(Input::Ack(ts)) => screen.ack(ts),
+                Some(Input::Trust(_)) => {}   // nur für RDP-Zertifikate
             },
             _ = tick.tick() => {
                 loop {

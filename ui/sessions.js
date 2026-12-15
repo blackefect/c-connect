@@ -657,6 +657,7 @@ class GuacTab extends Tab {
       if (gen !== this.gen) return;
       if (op === 'x-cursor') return this.setCursor(args);
       if (op === 'x-closed') return this.fail(args[0] || 'Die Verbindung wurde beendet.', false);
+      if (op === 'x-cert') return this.onCert(args, gen);
       if (op === 'error') return this.fail(args[0] || 'Unbekannter Fehler');
       orig(op, args);
     };
@@ -767,6 +768,32 @@ class GuacTab extends Tab {
     if (!held) c.sendKeyEvent(1, mod);
     c.sendKeyEvent(1, ks); c.sendKeyEvent(0, ks);
     if (!held) c.sendKeyEvent(0, mod);
+  }
+  // vm-remote wartet vor der Anmeldung: Zertifikat des RDP-Servers unbekannt oder geändert
+  onCert([status, fingerprint, subject, issuer], gen) {
+    const changed = status === 'changed';
+    this.setLoading(false);
+    if (App.immersiveTab === this) App.leaveImmersive();
+    const text = (changed ? '⚠ Das Zertifikat hat sich seit der letzten Verbindung GEÄNDERT. Das kann auf einen Angriff hindeuten – nur fortfahren, wenn der Server neu eingerichtet wurde oder sein Zertifikat erneuert hat.\n\n'
+        : 'Dieser Server ist noch unbekannt. Bitte vor der Anmeldung sein Zertifikat bestätigen.\n\n') +
+      (subject ? `Ausgestellt für: ${subject}\n` : '') + (issuer ? `Aussteller: ${issuer}\n` : '') + `SHA-256: ${fingerprint}\n\n` +
+      'Windows verwendet für RDP meist ein selbst ausgestelltes Zertifikat. Vergleiche den Fingerabdruck am besten mit dem auf dem Server angezeigten.';
+    const answer = async ok => {
+      if (gen !== this.gen || this.failed) return;
+      if (ok) {
+        this.conn.rdpCert = fingerprint;
+        const f = findNode(this.conn.id);
+        if (f) { f.node.rdpCert = fingerprint; await saveData(); }
+        this.setLoading(true);
+      }
+      this.statusWrap.style.display = 'none'; this.box.style.display = '';
+      this.tunnel.sendMessage('x-trust', ok ? '1' : '0');
+      this.box.focus();
+    };
+    this.box.style.display = 'none'; this.statusWrap.style.display = 'flex';
+    clear(this.statusWrap).append(statusPage({icon: svgUrl('shield', changed ? '#e66100' : accentColor()), title: 'Zertifikat prüfen', text,
+      buttons: [{label: 'Abbrechen', action: () => answer(false)},
+                {label: changed ? 'Trotzdem verbinden' : 'Vertrauen und verbinden', kind: changed ? '' : 'suggested', action: () => answer(true)}]}));
   }
   fail(text, error = true) {
     if (this.failed) return;

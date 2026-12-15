@@ -137,8 +137,8 @@ fn config(p: &Params, width: u16, height: u16) -> anyhow::Result<connector::Conf
     })
 }
 
-async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSender<ClipEv>)
-    -> anyhow::Result<(ConnectionResult, UpgradedFramed)> {
+async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSender<ClipEv>, out: &Out,
+                 input: &mut mpsc::UnboundedReceiver<Input>) -> anyhow::Result<(ConnectionResult, UpgradedFramed)> {
     let stream = tokio::time::timeout(std::time::Duration::from_secs(15),
         tokio::net::TcpStream::connect((p.host.as_str(), p.port))).await
         .map_err(|_| anyhow!("Zeitüberschreitung beim Verbinden mit {}:{}", p.host, p.port))?
@@ -156,6 +156,22 @@ async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSe
     let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector).await.map_err(friendly)?;
     let (initial, leftover) = framed.into_inner();
     let (tls, cert) = ironrdp_tls::upgrade(initial, &p.host).await.context("TLS-Verbindung fehlgeschlagen")?;
+
+    // IronRDP nimmt jedes Server-Zertifikat an. Wie bei SSH: Fingerabdruck merken (Feld rdpCert der
+    // Verbindung) und bei unbekanntem oder geändertem Zertifikat nachfragen – bevor Anmeldedaten
+    // (NLA/CredSSP) den Server erreichen.
+    let der = tls.get_ref().1.peer_certificates().and_then(|c| c.first()).map(|c| c.as_ref().to_vec())
+        .ok_or_else(|| anyhow!("Der Server hat kein Zertifikat geschickt"))?;
+    let fp = fingerprint(&der);
+    if !fp.eq_ignore_ascii_case(p.cert_pin.trim()) {
+        let status = if p.cert_pin.trim().is_empty() { "new" } else { "changed" };
+        eprintln!("vm-remote: Server-Zertifikat {status} ({fp}) – frage nach");
+        out.send(crate::guac::encode(&["x-cert", status, &fp, &cert.tbs_certificate.subject.to_string(),
+                                       &cert.tbs_certificate.issuer.to_string()]));
+        if !wait_trust(input).await {
+            return Err(anyhow!("Dem Zertifikat des Servers wurde nicht vertraut – Verbindung abgebrochen."));
+        }
+    }
     let upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let erased: Box<dyn AsyncReadWrite + Unpin + Send + Sync> = Box::new(tls);
     let mut framed = ironrdp_tokio::TokioFramed::new_with_leftover(erased, leftover);
@@ -164,6 +180,24 @@ async fn connect(p: &Params, width: u16, height: u16, clip_tx: mpsc::UnboundedSe
     let result = ironrdp_tokio::connect_finalize(upgraded, connector, &mut framed, &mut Kdc,
         connector::ServerName::new(p.host.clone()), key, None).await.map_err(friendly)?;
     Ok((result, framed))
+}
+
+/// SHA-256-Fingerabdruck eines Zertifikats (DER) im Format AA:BB:… (wie bei Web-Zertifikaten)
+fn fingerprint(der: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+}
+
+/// Auf die Antwort der Oberfläche warten; Eingaben vor dem Verbindungsaufbau (Maus, Tasten) verfallen
+async fn wait_trust(input: &mut mpsc::UnboundedReceiver<Input>) -> bool {
+    while let Some(ev) = input.recv().await {
+        match ev {
+            Input::Trust(ok) => return ok,
+            Input::Disconnect => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn friendly(e: connector::ConnectorError) -> anyhow::Error {
@@ -204,7 +238,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
     let (clip_tx, mut clip_rx) = mpsc::unbounded_channel();
     eprintln!("vm-remote: RDP {}:{} als {:?} (Passwort: {}), {}x{} @ {} dpi", p.host, p.port, p.user,
         if p.password.is_empty() { "nein" } else { "ja" }, p.width, p.height, p.dpi);
-    let (result, framed) = connect(&p, p.width, p.height, clip_tx).await?;
+    let (result, framed) = connect(&p, p.width, p.height, clip_tx, &out, &mut input).await?;
     eprintln!("vm-remote: verbunden, Desktop {}x{}, Zeiger vom Server: {}", result.desktop_size.width,
         result.desktop_size.height, result.enable_server_pointer);
     let mut stats = (0u64, std::time::Instant::now());
@@ -289,6 +323,7 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
                     }
                     Input::Size { w, h } => { want_size = Some((w, h)); }
                     Input::Ack(ts) => screen.ack(ts),
+                    Input::Trust(_) => {}   // nur beim Verbindungsaufbau von Bedeutung
                     Input::Clipboard(t) => {
                         local_clip = t;
                         if let Some(c) = stage.get_svc_processor_mut::<ironrdp::cliprdr::CliprdrClient>() {
@@ -386,4 +421,14 @@ pub async fn run(p: Params, out: Out, mut input: mpsc::UnboundedReceiver<Input>)
     if screen.has_dirty() { screen.flush(image.data(), false); }
     eprintln!("vm-remote: Ende nach {} Bildaktualisierungen: {reason}", stats.0);
     Ok(reason)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fingerabdruck_format() {
+        let fp = super::fingerprint(b"abc");
+        assert_eq!(fp.len(), 32 * 3 - 1);
+        assert!(fp.starts_with("BA:78:16:BF:"));   // SHA-256("abc")
+    }
 }

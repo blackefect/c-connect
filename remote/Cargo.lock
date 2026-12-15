@@ -2871,6 +2871,7 @@ dependencies = [
  "jpeg-encoder",
  "png",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
  "uuid",

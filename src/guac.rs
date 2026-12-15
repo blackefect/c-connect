@@ -94,6 +94,7 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         "keyboard": s(&conn, "keyboard"),
         "quality": state.settings.lock().unwrap().get("rdpQuality").and_then(|v| v.as_str()).unwrap_or("fast").to_string(),
         "wsToken": token,
+        "certPin": s(&conn, "rdpCert"),
     });
     // Meldungen des Moduls (ohne Passwörter) für die Fehlersuche: ~/.cache/verbindungsmanager/vm-remote.log
     let log = dirs::cache_dir().map(|d| d.join("verbindungsmanager")).and_then(|d| {

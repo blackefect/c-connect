@@ -27,6 +27,8 @@ pub struct Params {
     pub keyboard: String,
     /// RDP-Optik: "fast" (ohne Hintergrund/Animationen) oder "full"
     pub quality: String,
+    /// Gemerkter SHA-256-Fingerabdruck des RDP-Server-Zertifikats (AA:BB:…), leer = noch keiner
+    pub cert_pin: String,
 }
 
 /// Eingaben aus der Oberfläche (bereits zerlegt)
@@ -37,6 +39,8 @@ pub enum Input {
     Clipboard(String),
     /// Oberfläche hat das Bild mit diesem Zeitstempel angezeigt
     Ack(u64),
+    /// Antwort auf „x-cert“: dem Server-Zertifikat vertrauen (ja/nein)
+    Trust(bool),
     Disconnect,
 }
 
@@ -95,6 +99,7 @@ fn main() {
         dpi: n("dpi", 96) as u32,
         keyboard: s("keyboard"),
         quality: s("quality"),
+        cert_pin: s("certPin"),
     };
 
     let ws_token = s("wsToken");
