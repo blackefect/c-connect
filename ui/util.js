@@ -200,7 +200,6 @@ function FILE_ICON() {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${c.startsWith('color-mix') ? '#888' : c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12.5h6M9 16h6"/></svg>`);
 }
 function accentColor() { return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3584e4'; }
-function nodeColor(node, parentColor) { return node.color || parentColor || accentColor(); }
 function nodeIcon(node, color) {
   if (node.icon && node.icon.startsWith('custom:')) {
     const url = S.icons[node.icon.slice(7)];

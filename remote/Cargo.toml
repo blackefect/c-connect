@@ -20,7 +20,6 @@ vnc-rs = "0.6"
 ironrdp = { version = "0.17", features = ["connector", "session", "graphics", "input", "displaycontrol", "dvc", "svc", "pdu", "core", "cliprdr"] }
 ironrdp-tokio = "0.10"
 ironrdp-tls = { version = "0.2", features = ["rustls"] }
-smallvec = "1"
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
 uuid = { version = "1.29.3", features = ["v4"] }

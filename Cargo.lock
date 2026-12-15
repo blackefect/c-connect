@@ -510,13 +510,11 @@ name = "c-connect"
 version = "2.8.1"
 dependencies = [
  "aes-gcm",
- "anyhow",
  "base64 0.23.1",
  "block2",
  "chrono",
  "dirs",
  "gtk",
- "hex",
  "keyring",
  "objc2",
  "portable-pty",

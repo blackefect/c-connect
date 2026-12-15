@@ -348,11 +348,6 @@ fn after_pull(app: &tauri::AppHandle, state: &AppState, conflict: Option<PathBuf
     emit_ui(app, "sync-pulled", json!({"conflict": conflict}));
 }
 
-#[tauri::command]
-fn sync_status(state: State<'_, AppState>) -> Value {
-    state.sync.lock().unwrap().status()
-}
-
 /// Sync-Datei festlegen. mode: "open" (vorhandene Datei übernehmen), "create" (neue Datei
 /// mit dem aktuellen Stand) oder "off" (Synchronisation beenden, lokale Daten bleiben).
 #[tauri::command]
@@ -728,13 +723,6 @@ async fn guac_open(app: tauri::AppHandle, state: State<'_, AppState>, tab: Strin
 }
 
 #[tauri::command]
-fn guac_send(state: State<'_, AppState>, tab: String, data: String) {
-    if let Some(tx) = state.guac.lock().unwrap().get(&tab) {
-        let _ = tx.send(data);
-    }
-}
-
-#[tauri::command]
 fn guac_close(state: State<'_, AppState>, tab: String) {
     state.guac.lock().unwrap().remove(&tab);
 }
@@ -815,13 +803,6 @@ async fn web_close(app: tauri::AppHandle, tab: String) {
     if let Some(wv) = app.get_webview(&web::label(&tab)) {
         web::forget_cookies(&app, &wv);
         let _ = wv.close();
-    }
-}
-
-#[tauri::command]
-fn web_reload(app: tauri::AppHandle, tab: String) {
-    if let Some(wv) = app.get_webview(&web::label(&tab)) {
-        let _ = wv.reload();
     }
 }
 
@@ -1085,12 +1066,12 @@ fn main() {
             ssh_algorithms, tab_detach, take_handoff, term_hold, term_attach, web_move,
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
             open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
-            vault_change_password, vault_entries, sync_status, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
+            vault_change_password, vault_entries, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
             import_file, answer, ssh_open, ssh_input, ssh_resize, ssh_close, sftp_open_shared, sftp_connect,
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
-            guac_open, guac_send, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
-            web_reload, web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push
+            guac_open, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
+            web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push
         ])
         .build(tauri::generate_context!())
         .expect("C-Connect konnte nicht starten")
