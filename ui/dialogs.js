@@ -58,6 +58,22 @@ function promptBox(title, text, {value = '', password = false, okLabel = 'OK', p
     buttons: [{label: 'Abbrechen', value: null}, {label: okLabel, kind: 'suggested', default: true, action: () => inp.value}]}));
 }
 
+// Benutzer und Passwort gemeinsam abfragen (SSH ohne eingetragenen Benutzer); null = abgebrochen
+function loginBox(title, text, {user = '', password = true} = {}) {
+  const u = h('input', {type: 'text', value: user, placeholder: 'Benutzer', autocapitalize: 'off', spellcheck: false});
+  const p = h('input', {type: 'password', placeholder: 'Passwort (leer = Schlüssel/Agent oder später fragen)'});
+  const body = h('div', {style: {display: 'grid', gap: '8px'}}, text ? h('p', {}, text) : null, u, password ? p : null);
+  setTimeout(() => { u.focus(); u.select(); }, 40);
+  return new Promise(res => openModal({title, alert: true, body,
+    onClose: r => res(r || null),
+    buttons: [{label: 'Abbrechen', value: null}, {label: 'Anmelden', kind: 'suggested', default: true, action: () => {
+      const name = u.value.trim();
+      u.classList.toggle('error', !name);
+      if (!name) return false;
+      return {user: name, password: password ? p.value : null};
+    }}]}));
+}
+
 // ---------- Menüs ----------
 function popupMenu(anchor, items, {x, y} = {}) {
   overlayOpened();
@@ -65,6 +81,7 @@ function popupMenu(anchor, items, {x, y} = {}) {
   for (const it of items) {
     if (it === '-') { pop.append(h('hr')); continue; }
     if (!it) continue;
+    if (it.header) { pop.append(h('div', {class: 'mh'}, it.header)); continue; }
     pop.append(h('div', {class: 'mi', onclick: () => { close(); it.action(); }},
       it.icon ? ico(it.icon) : null, it.label, it.key ? h('span', {class: 'k'}, it.key) : null));
   }
@@ -252,6 +269,22 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     h('p', {class: 'desc'}, `Standard laut Einstellungen: ${S.settings.sftpWithSsh !== false ? 'an' : 'aus'}. Hier für diese Verbindung festlegen.`),
     h('div', {class: 'rows'}, row('SFTP-Dateibereich parallel öffnen', 'Neben dem Terminal, über dieselbe Anmeldung', sftpSel)));
 
+  // --- Befehlsgruppen (SSH und lokale Shell): Befehle im Tab neben „System aktualisieren“ ---
+  const cmdPicker = cmdGroupPicker(d.cmdGroups, () => editing ? cmdInherited(node) : cmdInherited(null, parentFolder || S.data));
+  const cmdGroup = h('div', {class: 'group'}, h('h3', {}, isFolder ? 'Befehle für enthaltene Verbindungen' : 'Befehle'),
+    h('p', {class: 'desc'}, isFolder
+      ? 'Diese Befehlsgruppen gelten für alle SSH-Verbindungen und lokalen Shells in diesem Ordner und in Unterordnern – zusätzlich zu deren eigenen.'
+      : 'Befehlsgruppen, deren Befehle im Tab zur Auswahl stehen; Gruppen übergeordneter Ordner gelten mit. Ist in einer Gruppe ein Update-Befehl markiert, nutzt ihn der Knopf „System aktualisieren“; sonst wird die Paketverwaltung des Hosts erkannt.'),
+    cmdPicker.el,
+    h('div', {style: {marginTop: '8px'}}, h('button', {onclick: async () => {
+      const before = JSON.stringify((editing && node.cmdGroups) || null);
+      const keep = cmdPicker.values();
+      if (!await openCommandGroups()) { cmdPicker.render(); return; }
+      // in der Verwaltung für diesen Host geänderte Zuweisung übernehmen, sonst die Auswahl hier behalten
+      const after = (editing && node.cmdGroups) || null;
+      cmdPicker.set(JSON.stringify(after) !== before ? after : keep);
+    }}, ico('gear'), ' Befehlsgruppen verwalten …')));
+
   // --- Terminal (nur SSH): Farben, Schrift und Cursor je Verbindung, leer = wie in den Einstellungen ---
   const gp = termPrefs(null), curName = currentTheme().name;
   const tThemeSel = h('select', {onchange: () => termPreview()}, h('option', {value: ''}, `Wie in den Einstellungen (${curName})`),
@@ -433,7 +466,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     const conn = {type: typeSel.value, id: d.id, name: label(), host: target.host, port: target.port, user: who};
     if (cc) conn.credRef = cc.cred.id;
     if (!await confirmBox('Schlüssel übertragen?',
-      `Der öffentliche Schlüssel wird auf ${who || '(lokaler Benutzername)'}@${target.host}:${target.port} in ~/.ssh/authorized_keys eingetragen.\n\n` +
+      `Der öffentliche Schlüssel wird auf ${who || '(Benutzer wird abgefragt)'}@${target.host}:${target.port} in ~/.ssh/authorized_keys eingetragen.\n\n` +
       'Dafür meldest du dich einmal an – mit dem gespeicherten oder hier eingegebenen Passwort, sonst wird danach gefragt. Danach meldet sich die Verbindung mit dem Schlüssel an.', 'Übertragen')) return;
     const tab = {id: 'push-' + uid().slice(0, 12), conn: {name: label()}};
     const ch = new Channel();
@@ -543,6 +576,8 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
     algoGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k));
     termGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
+    cmdGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
+    user.placeholder = ['ssh', 'sftp'].includes(k) ? 'Leer = beim Verbinden abfragen' : '';
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
     keyStatus.classList.toggle('hidden', m !== 'embedded'); keyActions.classList.toggle('hidden', m !== 'embedded');
@@ -575,6 +610,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     isFolder ? null : keysGroup,
     isFolder ? null : algoGroup,
     isFolder ? null : sftpGroup,
+    cmdGroup,
     isFolder ? null : termGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
       h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Symbol'), iconGrid),
@@ -595,7 +631,10 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     name.classList.toggle('error', !nm && (isFolder || !hv));
     if (isFolder) {
       if (!nm) return false;
-      await onSave(Object.assign(d, {name: nm, icon: icon || undefined, color: color || undefined, cred: credValue || undefined}), null, false);
+      const cg = cmdPicker.values();
+      // Inhalt nicht mit der Kopie vom Öffnen überschreiben (die Verwaltung kann ihn inzwischen geändert haben)
+      if (editing) delete d.children;
+      await onSave(Object.assign(d, {name: nm, icon: icon || undefined, color: color || undefined, cred: credValue || undefined, cmdGroups: cg.length ? cg : undefined}), null, false);
       return;
     }
     const k = typeSel.value;
@@ -607,7 +646,8 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
       if (icon) result.icon = icon;
       if (color) result.color = color;
       Object.assign(result, termValues());
-      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', ...TERM_KEYS].includes(key)) result[key] = v;
+      if (cmdPicker.values().length) result.cmdGroups = cmdPicker.values();
+      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
       try { await onSave(result, '', false); }
       catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
       return;
@@ -641,11 +681,12 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     }
     if (k === 'ssh' && sftpSel.value) result.sftpPanel = sftpSel.value;
     if (k === 'ssh') Object.assign(result, termValues());
+    if (k === 'ssh' && cmdPicker.values().length) result.cmdGroups = cmdPicker.values();
     if (k !== 'web' && credValue && credValue !== 'inherit') result.cred = credValue;
     if (k === 'web' && webCredValue) result.webCred = webCredValue;
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', ...TERM_KEYS].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred() && credValue !== 'none';
     // „Keine Zugangsdaten“: ein bisher gespeichertes eigenes Passwort entfernen
     const dropPw = credValue === 'none' && hasPw;

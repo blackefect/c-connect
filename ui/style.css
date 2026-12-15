@@ -636,3 +636,34 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 @keyframes splash-in { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
 @keyframes splash-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #splash *, #splash { animation: none !important; transition: none !important; } }
+
+/* Befehlsgruppen: Knopf „System aktualisieren“ mit Auswahl, Verwaltungsfenster */
+.split { display: inline-flex; align-items: center; }
+.split.hidden { display: none; }
+#update-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 5px; }
+#cmdmenu-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; padding-left: 2px; padding-right: 4px; }
+#cmdmenu-btn svg.i { width: 13px; height: 13px; }
+.popover .mh { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+.modal .mbody:has(> .cmd-mgr) { padding: 0; display: flex; }
+.cmd-mgr { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--border); }
+.cmd-side { width: 220px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--fg) 2%, transparent); }
+.cmd-list { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.cmd-item { background: transparent; box-shadow: none; text-align: left; display: block; width: 100%; padding: 6px 10px; border-radius: var(--r-s); }
+.cmd-item:hover { background: var(--hover); }
+.cmd-item.active { background: var(--accent); color: var(--accent-fg); }
+.cmd-item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-item .s { font-size: 11px; opacity: .75; }
+.cmd-side-btns { display: grid; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+.cmd-side-btns button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.cmd-side-btns svg.i { width: 14px; height: 14px; }
+.cmd-pane { flex: 1; overflow: auto; padding: 16px 20px; }
+.cmd-row .cmd-head { display: flex; align-items: center; gap: 4px; }
+.cmd-row .cmd-head input { max-width: none !important; flex: 1; }
+.cmd-row textarea { resize: vertical; font-size: 12px; min-height: 30px; }
+.cmd-opts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
+.cmd-hosts { max-height: 280px; overflow: auto; display: grid; gap: 3px; font-size: 12px; }
+.cmd-hosts label.check { gap: 6px; min-width: 0; }
+.cmd-hosts label.check svg.i { width: 14px; height: 14px; flex: none; color: var(--dim); }
+.cmd-hosts label.folder .n { font-weight: 600; }
+.cmd-hosts label.check span:last-child { margin-left: auto; padding-left: 8px; text-align: right; white-space: nowrap; }

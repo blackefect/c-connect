@@ -21,6 +21,9 @@ pub enum SshEvent {
     Status { text: String },
     HostKey { host: String, port: u16, algorithm: String, fingerprint: String },
     NeedPassword { prompt: String },
+    /// Kein Benutzer eingetragen: Benutzer (und, falls nötig, Passwort) gemeinsam abfragen.
+    /// Antwort „login“: {user, password} oder null = abgebrochen
+    NeedLogin { prompt: String, user: String, password: bool },
     Connected,
     Data { b64: String },
     Closed { reason: String },
@@ -306,10 +309,8 @@ pub async fn connect(
     state: &AppState, tab: &str, conn: &Value, mut creds: Creds, events: &Channel<SshEvent>,
 ) -> Result<Handle<Client>, String> {
     let (host, port) = split_host(s(conn, "host"), conn.get("port").and_then(|p| p.as_u64()), 22);
-    let user = match s(conn, "user") {
-        "" => whoami(),
-        u => u.to_string(),
-    };
+    let ask_user = s(conn, "user").trim().is_empty();
+    let mut user = if ask_user { whoami() } else { s(conn, "user").to_string() };
     let _ = events.send(SshEvent::Status { text: format!("Verbinde mit {host}:{port} …") });
     let config = Arc::new(client::Config {
         preferred: preferred(conn)?,
@@ -342,6 +343,25 @@ pub async fn connect(
         m => m,
     }.to_string();
     let default_agent = state.settings.lock().unwrap().get("sshAgent").and_then(|v| v.as_str()).unwrap_or("system").to_string();
+    // Kein Benutzer eingetragen: vor der Anmeldung Benutzer und Passwort zusammen abfragen.
+    // Der Benutzer gilt dann für alle Versuche dieser Verbindung (OpenSSH trennt beim Wechsel).
+    let mut asked_pw: Option<String> = None;
+    if ask_user {
+        let need_pw = mode != "file" && mode != "embedded" && creds.password.is_none();
+        let _ = events.send(SshEvent::NeedLogin {
+            prompt: format!("Anmeldung an {host}"), user: user.clone(), password: need_pw,
+        });
+        let v = ask(&state.pending, tab, "login").await;
+        if !v.is_object() {
+            return Err("Anmeldung abgebrochen.".into());
+        }
+        if let Some(u) = v.get("user").and_then(|x| x.as_str()).map(str::trim).filter(|u| !u.is_empty()) {
+            user = u.to_string();
+        }
+        if need_pw {
+            asked_pw = v.get("password").and_then(|x| x.as_str()).filter(|p| !p.is_empty()).map(str::to_string);
+        }
+    }
     let _ = events.send(SshEvent::Status { text: format!("Anmelden als {user} …") });
     let mut ok = false;
 
@@ -384,13 +404,14 @@ pub async fn connect(
     }
     // 3. Passwort (gespeichert, sonst nachfragen)
     if !ok && mode != "file" && mode != "embedded" {
-        if let Some(pw) = creds.password.as_deref() {
+        let first = creds.password.as_deref().or(asked_pw.as_deref());
+        if let Some(pw) = first {
             ok = try_password(&mut h, &user, pw).await?;
         }
         let mut tries = 0;
         while !ok && tries < 3 {
             tries += 1;
-            let prompt = if tries == 1 && creds.password.is_none() {
+            let prompt = if tries == 1 && first.is_none() {
                 format!("Passwort für {user}@{host}")
             } else {
                 format!("Anmeldung fehlgeschlagen – Passwort für {user}@{host} erneut eingeben")

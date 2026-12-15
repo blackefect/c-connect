@@ -221,6 +221,19 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   Getestet (macOS) mit vorübergehendem Ablauf in der App: Shell und Web-Tab umgezogen, Inhalt,
   Farben, Ausgabe während des Umzugs, Eingabe danach; Schließen beendet die Shell, letztes Fenster
   beendet das Programm.
+- Befehlsgruppen (`ui/commands.js`): `S.data.cmdGroups = [{id, name, update?, commands: [{id, name, cmd, confirm?}]}]`,
+  an Verbindung oder Ordner `cmdGroups` (IDs); wirksam = eigene ∪ aller Ordner darüber
+  (`cmdGroupsOf()`, `cmdInherited()`). Die Verwaltung hält Zuweisungen als Mengen von Knoten
+  (Ordner haben keine ID) und streicht beim Speichern eigene Zuweisungen, die schon über einen
+  Ordner gelten. Ordnerdialog: `children` beim Bearbeiten nicht mitspeichern (`Object.assign` in
+  `App.edit()` würde sonst Änderungen aus der Verwaltung mit der alten Kopie überschreiben). Knopf `#update-btn`/`#cmdmenu-btn` (`#cmd-split`), Befehle
+  gehen per `ssh_input` ins Terminal; ohne Update-Befehl `AUTO_UPDATE` (läuft in `sh -c`, damit
+  fish & Co. egal sind). Leerer SSH-Benutzer: `SshEvent::NeedLogin` → `loginBox()`, Antwort
+  `login` = `{user, password}`; danach gilt der Benutzer für alle Versuche (OpenSSH trennt beim
+  Benutzerwechsel innerhalb einer Sitzung).
+- UI-Prüfung auf dem Mac: Swift-Skript mit `WKWebView` (Fenster nicht sichtbar), Ersatz-`__TAURI__`
+  als `WKUserScript` zu Dokumentbeginn, `callAsyncJavaScript` für den Test, `takeSnapshot` mit
+  `afterScreenUpdates`. Animationen per CSS abschalten – sonst bleiben Dialoge bei `opacity: 0`.
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 

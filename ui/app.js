@@ -316,7 +316,7 @@ const App = {
     const parentColor = f.parent && f.parent !== S.data ? Tree.colorOf(f.parent) : null;
     itemDialog(f.node, null, parentColor, async (result, pw, forget) => {
       const parent = f.parent || S.data;
-      if (f.node.type === 'folder') { Object.assign(f.node, result); for (const k of ['icon', 'color', 'cred']) if (!result[k]) delete f.node[k]; }
+      if (f.node.type === 'folder') { Object.assign(f.node, result); for (const k of ['icon', 'color', 'cred', 'cmdGroups']) if (!result[k]) delete f.node[k]; }
       else {
         parent.children[parent.children.indexOf(f.node)] = result;
         if (forget) await withUnlock(() => invoke('secret_clear', {id: result.id}));
@@ -405,6 +405,7 @@ const App = {
     const t = Tabs.active, b = $('#files-btn');
     b.classList.toggle('hidden', !t || t.kind !== 'ssh' || !!t.local);
     b.classList.toggle('on', !!(t && t.files));
+    Commands.refreshButtons();
   },
   hideSidebar() { document.body.classList.remove('side-open'); },
   // Zeiten für das automatische Ein-/Ausblenden (Einstellungen › Darstellung › Seitenleiste)
@@ -440,6 +441,7 @@ const App = {
     popupMenu($('#menu-btn'), [
       {label: 'Einstellungen', key: 'Strg+,', action: () => openPreferences()},
       {label: 'Passworttresor', key: 'Strg+Umschalt+P', action: () => openVaultManager()},
+      {label: 'Befehlsgruppen', action: () => openCommandGroups()},
       {label: 'Synchronisation', action: () => openPreferences('sync')},
       '-',
       {label: 'Tastenkürzel', action: shortcutsDialog},
@@ -561,6 +563,10 @@ async function init() {
   $('#menu-btn').onclick = () => App.menu();
   $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
   $('#vault-btn').onclick = () => openVaultManager();
+  $('#update-btn').append(ico('sysupdate'));
+  $('#update-btn').onclick = () => Commands.update();
+  $('#cmdmenu-btn').append(ico('chevdown'));
+  $('#cmdmenu-btn').onclick = () => Commands.menu($('#cmdmenu-btn'));
   $('#files-btn').append(ico('files'));
   $('#files-btn').onclick = () => App.toggleFiles();
   $('#webfill-btn').append(ico('key'));

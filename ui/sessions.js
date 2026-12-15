@@ -109,6 +109,7 @@ const Broadcast = {
     const b = $('#bc-btn'); b.classList.toggle('on', this.enabled);
     b.title = this.enabled ? `Mehrfacheingabe AN – ${this.members().length} SSH-Tab(s) empfangen (Strg+Umschalt+B)`
                            : 'Mehrfacheingabe: in mehreren SSH-Tabs gleichzeitig schreiben (Strg+Umschalt+B)';
+    if (typeof Commands !== 'undefined') Commands.refreshButtons();
   },
   popover(anchor) {
     const sw = switchEl(this.enabled, v => { this.setEnabled(v); });
@@ -136,6 +137,13 @@ async function handlePrompt(tab, ev) {
   if (ev.type === 'needPassword') {
     const pw = await promptBox(tab.conn.name, ev.prompt, {password: true, okLabel: 'Anmelden'});
     invoke('answer', {tab: tab.id, kind: 'password', value: pw});
+    return true;
+  }
+  if (ev.type === 'needLogin') {
+    // ohne eingetragenen Benutzer: Benutzer und Passwort zusammen; beim erneuten Verbinden ist der letzte Benutzer vorbelegt
+    const r = await loginBox(tab.conn.name, ev.prompt, {user: tab.loginUser || ev.user, password: ev.password});
+    if (r) tab.loginUser = r.user;
+    invoke('answer', {tab: tab.id, kind: 'login', value: r});
     return true;
   }
   return false;
