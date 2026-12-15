@@ -1,0 +1,230 @@
+# Pakete auf den GitHub-Runnern bauen.
+#   Push auf den Hauptzweig oder Start von Hand: alle Pakete bauen und als Artefakte ablegen (Probelauf).
+#   Push eines Tags v<Version>:                 zusätzlich das GitHub-Release anlegen und alle Pakete
+#                                               anhängen (Text aus packaging/release-notes/v<Version>.md,
+#                                               sonst automatisch aus den Commits).
+# Ablauf für ein Release: Version an allen Stellen erhöhen (siehe CLAUDE.md), committen,
+#   git tag v<Version> && git push origin <zweig> v<Version>
+#
+# Signatur (optional, unter Settings › Secrets and variables › Actions):
+#   MACOS_SIGN_KEY_B64, MACOS_SIGN_CRT_B64  codesign.key/codesign.crt des Mac-Zertifikats, Base64
+#   WIN_SIGN_PFX_B64, WIN_SIGN_PFX_PASS     Windows-Zertifikat als PFX (Base64) und dessen Passwort
+# Fehlen sie, wird die Mac-App ad hoc signiert und der Windows-Installer bleibt unsigniert.
+name: Pakete bauen
+
+on:
+  push:
+    branches: [main, sync-und-tresor]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  macos:
+    name: macOS (universal)
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            remote -> remote/target
+      - name: Tauri-CLI
+        run: cargo tauri --version 2>/dev/null || cargo install tauri-cli --version "^2" --locked
+      - name: Signaturzertifikat einrichten
+        env:
+          KEY_B64: ${{ secrets.MACOS_SIGN_KEY_B64 }}
+          CRT_B64: ${{ secrets.MACOS_SIGN_CRT_B64 }}
+        run: |
+          if [ -z "$KEY_B64" ] || [ -z "$CRT_B64" ]; then echo "Kein Zertifikat hinterlegt – Ad-hoc-Signatur."; exit 0; fi
+          D="$RUNNER_TEMP/sign"; mkdir -p "$D"; umask 077
+          echo "$KEY_B64" | base64 --decode > "$D/codesign.key"
+          echo "$CRT_B64" | base64 --decode > "$D/codesign.crt"
+          CN=$(openssl x509 -in "$D/codesign.crt" -noout -subject | sed -n 's/.*CN *= *\([^,/]*\).*/\1/p')
+          P=$(openssl rand -hex 16)
+          openssl pkcs12 -export -legacy -inkey "$D/codesign.key" -in "$D/codesign.crt" -name "$CN" -out "$D/c.p12" -passout "pass:$P" 2>/dev/null \
+            || openssl pkcs12 -export -inkey "$D/codesign.key" -in "$D/codesign.crt" -name "$CN" -out "$D/c.p12" -passout "pass:$P"
+          KC="$D/sign.keychain-db"
+          security create-keychain -p "$P" "$KC"
+          security set-keychain-settings "$KC"
+          security unlock-keychain -p "$P" "$KC"
+          security import "$D/c.p12" -k "$KC" -P "$P" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$P" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$D/codesign.key" "$D/c.p12"
+          echo "VM_MAC_SIGN_ID=$(openssl x509 -in "$D/codesign.crt" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)" >> "$GITHUB_ENV"
+          echo "Signiere mit „$CN“"
+      - name: Bauen
+        run: CI=true packaging/build-macos.sh universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  linux:
+    name: Linux (deb, rpm, AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf file libfuse2 xdg-utils
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            remote -> remote/target
+      - name: Tauri-CLI
+        run: cargo tauri --version 2>/dev/null || cargo install tauri-cli --version "^2" --locked
+      - name: Bauen
+        run: packaging/build-linux.sh deb rpm appimage
+      - name: Programme für Arch und Flatpak bereitlegen
+        run: |
+          BIN=$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)
+          mkdir -p bin-out && cp "target/release/$BIN" remote/target/release/vm-remote bin-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bin
+          path: bin-out/
+          retention-days: 2
+
+  arch:
+    name: Arch Linux (.pkg.tar.zst)
+    needs: linux
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Werkzeuge
+        run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-bin
+          path: bin-out
+      - name: Paket bauen
+        run: |
+          BIN=$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)
+          mkdir -p target/release remote/target/release dist
+          install -m755 "bin-out/$BIN" "target/release/$BIN"
+          install -m755 bin-out/vm-remote remote/target/release/vm-remote
+          useradd -m build && chown -R build "$PWD"
+          su build -c "cd packaging/arch && PKGDEST=$PWD/dist makepkg -f --noconfirm --nodeps"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-22.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name und Version
+        id: meta
+        run: |
+          echo "manifest=$(ls packaging/flatpak/*.yml | head -1)" >> "$GITHUB_OUTPUT"
+          VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          case "$(grep -m1 '^name' Cargo.toml | cut -d'"' -f2)" in
+            c-connect-homelab) N=C-Connect-Homelab ;; *) N=C-Connect ;;
+          esac
+          echo "bundle=${N}_${VER}_x86_64.flatpak" >> "$GITHUB_OUTPUT"
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: ${{ steps.meta.outputs.manifest }}
+          bundle: ${{ steps.meta.outputs.bundle }}
+          cache-key: flatpak-${{ hashFiles('Cargo.lock', 'remote/Cargo.lock') }}
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: '*.flatpak'
+          if-no-files-found: error
+
+  windows:
+    name: Windows (NSIS)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            remote -> remote/target
+      - name: Bauen
+        shell: powershell
+        env:
+          WIN_SIGN_PFX_B64: ${{ secrets.WIN_SIGN_PFX_B64 }}
+          WIN_SIGN_PFX_PASS: ${{ secrets.WIN_SIGN_PFX_PASS }}
+        run: |
+          powershell -ExecutionPolicy Bypass -File packaging\windows\ci-build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: GitHub-Release
+    # Arch und Flatpak sind schön, aber kein Grund, das Release aufzuhalten
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
+    needs: [macos, linux, arch, flatpak, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Pakete sammeln und prüfen
+        run: |
+          mkdir -p dist
+          for a in macos linux arch flatpak windows; do [ -d "art/$a" ] && cp art/$a/* dist/ || echo "::warning::Keine Pakete von $a"; done
+          ls -l dist
+          VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "v$VER" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $VER in Cargo.toml"; exit 1; }
+          PRODUCT=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' tauri.conf.json | head -1)
+          echo "TITLE=$PRODUCT $VER" >> "$GITHUB_ENV"
+          NOTES="packaging/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$NOTES" ]; then echo "NOTES=$NOTES" >> "$GITHUB_ENV"; fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ env.TITLE }}
+          body_path: ${{ env.NOTES }}
+          generate_release_notes: ${{ env.NOTES == '' }}
+          files: dist/*
+          fail_on_unmatched_files: true

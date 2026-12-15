@@ -48,6 +48,20 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
   (Token aus `GITLAB_TOKEN` oder `~/.config/gitlab-token`, nie ins Repo). Ein Link gleichen
   Namens wird ersetzt.
 
+## Builds auf GitHub (`.github/workflows/build.yml`)
+- Jeder Push auf `main`/`sync-und-tresor` (außer reinen .md-Änderungen) und „Run workflow“ von Hand bauen alle
+  Pakete auf den GitHub-Runnern: macOS universal (`build-macos.sh`, Runner macos-14), Linux deb/rpm/AppImage
+  (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm), Flatpak (Container
+  gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Ergebnisse als Artefakte am Lauf.
+- Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
+  `packaging/release-notes/v<Version>.md`, sonst automatisch. Der Tag muss zur Version in Cargo.toml passen.
+  Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; macOS, Linux und Windows nicht.
+- Signatur über Repository-Secrets (optional): `MACOS_SIGN_KEY_B64`/`MACOS_SIGN_CRT_B64` (Base64 von
+  `codesign.key`/`codesign.crt` aus `~/.config/verbindungsmanager-signing` auf dem Mac – dasselbe Mac-Zertifikat,
+  damit Schlüsselbund-Freigaben erhalten bleiben), `WIN_SIGN_PFX_B64`/`WIN_SIGN_PFX_PASS` (Windows-Zertifikat
+  vom Linux-Rechner als PFX). Ohne: Mac ad hoc, Windows unsigniert.
+- Laufstatus ohne Anmeldung: `https://api.github.com/repos/blackefect/<repo>/actions/runs`.
+
 ## Bauen
 | Plattform | Skript | Ergebnis in `dist/` |
 |---|---|---|

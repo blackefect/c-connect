@@ -1,5 +1,5 @@
-# Baut den Windows-Installer (NSIS) direkt unter Windows – für den GitLab-Runner „windows“
-# (.gitlab-ci.yml), läuft aber auch von Hand in einer PowerShell im Repo:
+# Baut den Windows-Installer (NSIS) direkt unter Windows – für den GitHub-Runner (.github/workflows/build.yml)
+# bzw. den GitLab-Runner „windows“, läuft aber auch von Hand in einer PowerShell im Repo:
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\ci-build.ps1
 # Voraussetzungen: Rust (MSVC), Visual Studio Build Tools mit Windows SDK (signtool).
 # Die Tauri-CLI installiert das Skript bei Bedarf selbst.
@@ -55,7 +55,7 @@ if ($env:WIN_SIGN_PFX_B64 -and $env:WIN_SIGN_PFX_PASS) {
 function Sign([string]$file) {
   if (-not $pfx) { return }
   $base = @('sign', '/f', $pfx, '/p', $env:WIN_SIGN_PFX_PASS, '/fd', 'sha256', '/d', 'C-Connect',
-            '/du', 'http://172.20.40.20/root/verbindungsmanager')
+            '/du', 'https://github.com/blackefect/c-connect')
   & $signtool @($base + @('/tr', 'http://timestamp.digicert.com', '/td', 'sha256', $file)) | Out-Null
   if ($LASTEXITCODE -ne 0) {
     Write-Warning 'Zeitstempeldienst nicht erreichbar – signiere ohne Zeitstempel'
