@@ -299,7 +299,7 @@ Einmalig auf dem Mac:
 xcode-select --install
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 cargo install tauri-cli --version "^2" --locked
-git clone git@172.20.40.20:root/verbindungsmanager.git && cd verbindungsmanager
+git clone https://github.com/blackefect/c-connect.git && cd c-connect
 git checkout sync-und-tresor
 # GitLab-Token (Rechte: api) ablegen – nie ins Repo
 printf '%s' 'TOKEN' > ~/.config/gitlab-token && chmod 600 ~/.config/gitlab-token
@@ -365,3 +365,7 @@ xattr -dr com.apple.quarantine /Applications/C-Connect.app
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
 * **SSH-Konfiguration:** SSH ist in Rust eingebaut; Einträge aus `~/.ssh/config`
   (z. B. ProxyJump) werden nicht ausgewertet. `~/.ssh/known_hosts` wird genutzt.
+
+## Lizenz
+
+MIT – siehe [LICENSE](LICENSE). Quelltext: https://github.com/blackefect/c-connect

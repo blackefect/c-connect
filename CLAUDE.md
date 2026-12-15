@@ -28,12 +28,15 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
   Einmal-Token). Muss neben dem Hauptprogramm liegen; im Bundle über Tauris `externalBin`
   (`binaries/vm-remote-<Zieltriple>`), unter macOS in `Contents/MacOS`.
   Getrennter Workspace, weil IronRDP Vorabversionen von picky/pkcs1 pinnt, die mit russh kollidieren.
-- `packaging/` – Build- und Upload-Skripte (siehe unten). `.github/workflows/installer.yml` ist
-  veraltet (kennt `vm-remote` nicht) und läuft auf dem GitLab nicht.
+- `packaging/` – Build- und Upload-Skripte (siehe unten). Den veralteten GitHub-Workflow
+  (`.github/workflows/installer.yml`, kannte `vm-remote` nicht) gibt es seit der Veröffentlichung
+  auf GitHub nicht mehr – gebaut wird mit den Skripten.
 
 ## Git und Releases
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
+- Öffentlich auf GitHub: `git@github.com:blackefect/c-connect.git` (Remote `github`), MIT-Lizenz.
+  Pushen auf GitHub nur aus der Shell des Nutzers (Schlüssel `~/.ssh/github`).
 - Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.9`).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
   und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
