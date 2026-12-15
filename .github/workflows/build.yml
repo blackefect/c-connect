@@ -1,28 +1,33 @@
-# Pakete auf den GitHub-Runnern bauen.
-#   Push auf den Hauptzweig oder Start von Hand: alle Pakete bauen und an die Vorabversion
-#                                               „entwicklungsstand“ hängen (wird bei jedem Lauf ersetzt).
-#   Push eines Tags v<Version>:                 Release v<Version> anlegen und alle Pakete anhängen
-#                                               (Text aus packaging/release-notes/v<Version>.md,
-#                                               sonst automatisch aus den Commits).
-# Pakete direkt laden: https://github.com/<Konto>/<Repo>/releases/download/<Tag>/<Datei>
+# Pipeline auf GitHub Actions – Stufen (Jobs laufen parallel, veröffentlicht wird nur, wenn alle grün sind):
+#   Build     Pakete auf den GitHub-Runnern: macOS (Apple Silicon), Linux (deb, rpm, AppImage), Arch, Flatpak, Windows
+#   Test      cargo test für Programm und vm-remote, Syntaxprüfung der Oberfläche (ui/*.js)
+#   Security  cargo audit (bekannte Lücken), Gitleaks (Geheimnisse in Code und ganzer Historie),
+#             CodeQL (statische Analyse für Rust, JavaScript und die Workflows → Security › Code scanning)
+#   Release   Push auf main oder Start von Hand: alle Pakete an die Vorabversion „entwicklungsstand“
+#             (wird bei jedem Lauf ersetzt). Tag v<Version>: Release v<Version> mit allen Paketen
+#             (Text aus packaging/release-notes/v<Version>.md, sonst automatisch aus den Commits).
+# Pull Requests: nur Test und Security.
+# Pakete direkt laden: https://github.com/<Konto>/<Repo>/releases/latest bzw. …/releases/download/<Tag>/<Datei>
 # Ablauf für ein Release: Version an allen Stellen erhöhen (siehe CLAUDE.md), committen,
-#   git tag v<Version> && git push origin <zweig> v<Version>
+#   git tag v<Version> && git push <remote> main v<Version>
 #
 # Signatur (optional, unter Settings › Secrets and variables › Actions):
 #   MACOS_SIGN_KEY_B64, MACOS_SIGN_CRT_B64  codesign.key/codesign.crt des Mac-Zertifikats, Base64
 #   WIN_SIGN_PFX_B64, WIN_SIGN_PFX_PASS     Windows-Zertifikat als PFX (Base64) und dessen Passwort
 # Fehlen sie, wird die Mac-App ad hoc signiert und der Windows-Installer bleibt unsigniert.
-name: Pakete bauen
+name: Pipeline
 
 on:
   push:
-    branches: [main, sync-und-tresor]
+    branches: [main]
     tags: ['v*']
     paths-ignore: ['**.md']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -33,7 +38,8 @@ env:
 
 jobs:
   macos:
-    name: macOS (Apple Silicon)
+    name: Build · macOS (Apple Silicon)
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -80,7 +86,8 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux (deb, rpm, AppImage)
+    name: Build · Linux (deb, rpm, AppImage)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -118,7 +125,7 @@ jobs:
           retention-days: 2
 
   arch:
-    name: Arch Linux (.pkg.tar.zst)
+    name: Build · Arch Linux (.pkg.tar.zst)
     needs: linux
     runs-on: ubuntu-22.04
     container: archlinux:latest
@@ -146,7 +153,8 @@ jobs:
           if-no-files-found: error
 
   flatpak:
-    name: Flatpak
+    name: Build · Flatpak
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
@@ -176,7 +184,8 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows (NSIS)
+    name: Build · Windows (NSIS)
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -201,12 +210,114 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  publish:
-    name: Auf GitHub veröffentlichen
-    # Arch und Flatpak sind schön, aber kein Grund, die Veröffentlichung aufzuhalten
-    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
-    needs: [macos, linux, arch, flatpak, windows]
+  test:
+    name: Test · cargo test, Oberfläche
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            remote -> remote/target
+      - name: Programm
+        run: cargo test --locked
+      - name: RDP/VNC-Modul vm-remote
+        working-directory: remote
+        run: cargo test --locked
+      - name: Oberfläche (Syntax)
+        run: for f in ui/*.js; do node --check "$f" || exit 1; done
+
+  audit:
+    name: Security · cargo audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Programm
+        run: cargo audit
+      # begründete Ausnahmen stehen in remote/.cargo/audit.toml
+      - name: RDP/VNC-Modul vm-remote
+        working-directory: remote
+        run: cargo audit
+
+  gitleaks:
+    name: Security · Gitleaks (Geheimnisse)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks laden (neueste Version, Prüfsumme prüfen)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo gitleaks/gitleaks --pattern '*_linux_x64.tar.gz' --pattern '*_checksums.txt' --dir "$RUNNER_TEMP/gl"
+          cd "$RUNNER_TEMP/gl"
+          sha256sum --ignore-missing -c ./*_checksums.txt
+          tar -xzf ./*_linux_x64.tar.gz gitleaks
+          ./gitleaks version
+      - name: Ganze Historie durchsuchen
+        run: |
+          "$RUNNER_TEMP/gl/gitleaks" git --config .gitleaks.toml --redact --verbose --exit-code 1 \
+            --report-format sarif --report-path "$RUNNER_TEMP/gitleaks.sarif" .
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: gitleaks-bericht
+          path: ${{ runner.temp }}/gitleaks.sarif
+          retention-days: 7
+
+  codeql:
+    name: Security · CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths-ignore:
+              - ui/vendor
+              - target
+              - remote/target
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  publish:
+    name: Release
+    # Nur wenn Build, Test und Security grün sind. Arch und Flatpak sind schön, aber kein Grund,
+    # die Veröffentlichung aufzuhalten.
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request'
+      && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.test.result == 'success' && needs.audit.result == 'success'
+      && needs.gitleaks.result == 'success' && needs.codeql.result == 'success' }}
+    needs: [macos, linux, arch, flatpak, windows, test, audit, gitleaks, codeql]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

@@ -1,0 +1,14 @@
+# Gitleaks (Security-Stufe der Pipeline): Standardregeln, dazu Ausnahmen für Dateien ohne eigene Geheimnisse
+title = "Gitleaks-Konfiguration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Mitgelieferter Fremdcode, Lock-Dateien, Lizenztexte"
+paths = [
+  '''^ui/vendor/''',
+  '''(^|/)Cargo\.lock$''',
+  '''^THIRD-PARTY-NOTICES\.md$''',
+  '''^licenses/''',
+]
