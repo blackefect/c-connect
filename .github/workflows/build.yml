@@ -1,10 +1,11 @@
 # Pipeline auf GitHub Actions – Stufen (Jobs laufen parallel, veröffentlicht wird nur, wenn alle grün sind):
-#   Build     Pakete auf den GitHub-Runnern: macOS (Apple Silicon), Linux (deb, rpm, AppImage), Arch, Flatpak, Windows
+#   Build     Pakete auf den GitHub-Runnern: Linux (deb, rpm, AppImage), Arch, Flatpak, Windows.
+#             macOS baut der Mac selbst (eigenes Zertifikat): CI=true packaging/build-macos.sh --upload
 #   Test      cargo test für Programm und vm-remote, Syntaxprüfung der Oberfläche (ui/*.js)
 #   Security  cargo audit (bekannte Lücken), Gitleaks (Geheimnisse in Code und ganzer Historie),
 #             CodeQL (statische Analyse für Rust, JavaScript und die Workflows → Security › Code scanning)
 #   Release   Push auf main oder Start von Hand: alle Pakete an die Vorabversion „entwicklungsstand“
-#             (wird bei jedem Lauf ersetzt). Tag v<Version>: Release v<Version> mit allen Paketen
+#             (wird bei jedem Lauf ersetzt). Tag v<Version>: Release v<Version> mit diesen Paketen
 #             (Text aus packaging/release-notes/v<Version>.md, sonst automatisch aus den Commits).
 # Pull Requests: nur Test und Security.
 # Pakete direkt laden: https://github.com/<Konto>/<Repo>/releases/latest bzw. …/releases/download/<Tag>/<Datei>
@@ -12,9 +13,8 @@
 #   git tag v<Version> && git push <remote> main v<Version>
 #
 # Signatur (optional, unter Settings › Secrets and variables › Actions):
-#   MACOS_SIGN_KEY_B64, MACOS_SIGN_CRT_B64  codesign.key/codesign.crt des Mac-Zertifikats, Base64
 #   WIN_SIGN_PFX_B64, WIN_SIGN_PFX_PASS     Windows-Zertifikat als PFX (Base64) und dessen Passwort
-# Fehlen sie, wird die Mac-App ad hoc signiert und der Windows-Installer bleibt unsigniert.
+# Fehlen sie, bleibt der Windows-Installer unsigniert.
 name: Pipeline
 
 on:
@@ -37,54 +37,6 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  macos:
-    name: Build · macOS (Apple Silicon)
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-            remote -> remote/target
-      - name: Tauri-CLI
-        run: cargo tauri --version 2>/dev/null || cargo install tauri-cli --version "^2" --locked
-      - name: Signaturzertifikat einrichten
-        env:
-          KEY_B64: ${{ secrets.MACOS_SIGN_KEY_B64 }}
-          CRT_B64: ${{ secrets.MACOS_SIGN_CRT_B64 }}
-        run: |
-          if [ -z "$KEY_B64" ] || [ -z "$CRT_B64" ]; then echo "Kein Zertifikat hinterlegt – Ad-hoc-Signatur."; exit 0; fi
-          D="$RUNNER_TEMP/sign"; mkdir -p "$D"; umask 077
-          echo "$KEY_B64" | base64 --decode > "$D/codesign.key"
-          echo "$CRT_B64" | base64 --decode > "$D/codesign.crt"
-          CN=$(openssl x509 -in "$D/codesign.crt" -noout -subject | sed -n 's/.*CN *= *\([^,/]*\).*/\1/p')
-          P=$(openssl rand -hex 16)
-          openssl pkcs12 -export -legacy -inkey "$D/codesign.key" -in "$D/codesign.crt" -name "$CN" -out "$D/c.p12" -passout "pass:$P" 2>/dev/null \
-            || openssl pkcs12 -export -inkey "$D/codesign.key" -in "$D/codesign.crt" -name "$CN" -out "$D/c.p12" -passout "pass:$P"
-          KC="$D/sign.keychain-db"
-          security create-keychain -p "$P" "$KC"
-          security set-keychain-settings "$KC"
-          security unlock-keychain -p "$P" "$KC"
-          security import "$D/c.p12" -k "$KC" -P "$P" -T /usr/bin/codesign >/dev/null
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$P" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm -f "$D/codesign.key" "$D/c.p12"
-          echo "VM_MAC_SIGN_ID=$(openssl x509 -in "$D/codesign.crt" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)" >> "$GITHUB_ENV"
-          echo "Signiere mit „$CN“"
-      - name: Bauen
-        run: CI=true packaging/build-macos.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/*.dmg
-          if-no-files-found: error
-
   linux:
     name: Build · Linux (deb, rpm, AppImage)
     if: github.event_name != 'pull_request'
@@ -311,10 +263,10 @@ jobs:
     # die Veröffentlichung aufzuhalten.
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request'
-      && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.linux.result == 'success' && needs.windows.result == 'success'
       && needs.test.result == 'success' && needs.audit.result == 'success'
       && needs.gitleaks.result == 'success' && needs.codeql.result == 'success' }}
-    needs: [macos, linux, arch, flatpak, windows, test, audit, gitleaks, codeql]
+    needs: [linux, arch, flatpak, windows, test, audit, gitleaks, codeql]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -326,7 +278,7 @@ jobs:
       - name: Pakete sammeln
         run: |
           mkdir -p dist
-          for a in macos linux arch flatpak windows; do
+          for a in linux arch flatpak windows; do
             if [ -d "art/$a" ]; then cp art/$a/* dist/; else echo "::warning::Keine Pakete von $a"; fi
           done
           ls -l dist

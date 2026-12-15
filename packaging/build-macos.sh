@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Baut die macOS-Version auf einem Mac nach dist/:
 #   C-Connect_<Version>_aarch64.dmg  – nur Apple Silicon (arm64); Intel-Macs werden nicht mehr unterstützt
-# Aufruf: packaging/build-macos.sh
-# Veröffentlicht wird über GitHub (.github/workflows/build.yml), nicht von hier aus.
+# Aufruf: packaging/build-macos.sh [--upload]
+#   --upload  die .dmg danach an das GitHub-Release v<Version> hängen (packaging/upload-github.sh;
+#             Token in ~/.config/github-token). Die Pipeline baut macOS nicht – das macht der Mac,
+#             damit die App mit dem eigenen Zertifikat signiert ist.
 #
 # Voraussetzungen: Xcode Command Line Tools (xcode-select --install), Rust (https://rustup.rs),
 # Tauri-CLI (cargo install tauri-cli --version "^2" --locked).
@@ -30,12 +32,18 @@ cargo tauri --version >/dev/null 2>&1 || { echo "Tauri-CLI fehlt: cargo install 
 
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 ARCH=aarch64
+UPLOAD=0
 for a in "$@"; do
   case "$a" in
+    --upload) UPLOAD=1 ;;
     aarch64) ;;   # früher wählbar; es gibt nur noch Apple Silicon
-    *) echo "Unbekannte Option: $a (das Skript kennt keine Optionen mehr)" >&2; exit 1 ;;
+    *) echo "Unbekannte Option: $a (bekannt: --upload)" >&2; exit 1 ;;
   esac
 done
+# Token vor dem langen Build prüfen, nicht erst danach
+if [[ $UPLOAD == 1 && -z "${GITHUB_TOKEN:-}" && ! -s "$HOME/.config/github-token" ]]; then
+  echo "--upload braucht einen GitHub-Token in ~/.config/github-token (oder GITHUB_TOKEN)." >&2; exit 1
+fi
 TARGET=aarch64-apple-darwin
 rustup target add "$TARGET" >/dev/null
 
@@ -78,3 +86,8 @@ AUTH=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)
 codesign --verify --deep --strict "$APP" && echo "Signatur: in Ordnung (${AUTH:-ad-hoc})"
 [[ -x "$APP/Contents/MacOS/vm-remote" ]] || { echo "FEHLER: vm-remote fehlt im Bundle" >&2; exit 1; }
 ls -lh "$OUT"
+
+if [[ $UPLOAD == 1 ]]; then
+  echo "--- Hochladen"
+  packaging/upload-github.sh "$VER" "$OUT"
+fi

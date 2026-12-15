@@ -36,7 +36,7 @@ und von Hand (*Actions › Pakete bauen › Run workflow*):
 
 | Stufe | Jobs |
 |---|---|
-| Build | Pakete auf den GitHub-Runnern: macOS (Apple Silicon), Linux (deb, rpm, AppImage), Arch, Flatpak, Windows |
+| Build | Pakete auf den GitHub-Runnern: Linux (deb, rpm, AppImage), Arch, Flatpak, Windows. Das macOS-Paket baut der Mac selbst (siehe unten) |
 | Test | `cargo test` für Programm und `vm-remote`, Syntaxprüfung der Oberfläche |
 | Security | `cargo audit` (bekannte Lücken in Abhängigkeiten), Gitleaks (Geheimnisse in Code und Historie), CodeQL (statische Analyse für Rust, JavaScript und die Workflows; Ergebnisse unter *Security › Code scanning*) |
 | Release | nur wenn Build, Test und Security grün sind (Arch und Flatpak dürfen scheitern) |
@@ -57,6 +57,10 @@ Ablauf für ein Release:
    (sonst bricht der Build mit `--locked` ab). Beide `Cargo.lock` mitcommitten.
 2. Release-Notizen in `packaging/release-notes/v<Version>.md` schreiben.
 3. Committen, `git tag v<Version>` und Zweig samt Tag nach GitHub pushen.
+4. Auf dem Mac: `git fetch --tags && git checkout v<Version>`, dann `CI=true packaging/build-macos.sh --upload`.
+   Das hängt die `.dmg` an das Release (und legt es an, falls die Pipeline noch nicht fertig ist).
+   Token dafür in `~/.config/github-token` (fein granuliert, Recht *Contents: Read and write*, `chmod 600`).
+   Einzelne Dateien nachreichen: `packaging/upload-github.sh <Version> <Datei> …`.
 
 ## Signatur
 
@@ -65,10 +69,10 @@ Actions*:
 
 | Secret | Inhalt |
 |---|---|
-| `MACOS_SIGN_KEY_B64`, `MACOS_SIGN_CRT_B64` | `codesign.key` und `codesign.crt` des Mac-Zertifikats, Base64 |
 | `WIN_SIGN_PFX_B64`, `WIN_SIGN_PFX_PASS` | Windows-Zertifikat als PFX (Base64) und sein Passwort |
 
-Fehlen sie, wird die Mac-App ad hoc signiert und der Windows-Installer bleibt unsigniert.
+Fehlen sie, bleibt der Windows-Installer unsigniert. Die Mac-App signiert der Mac beim Bauen mit dem
+Zertifikat aus seinem Schlüsselbund (siehe unten).
 
 ### Windows
 

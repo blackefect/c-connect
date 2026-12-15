@@ -52,7 +52,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Builds auf GitHub (`.github/workflows/build.yml`)
 - Stufen (laufen parallel, veröffentlicht wird nur, wenn alle grün sind):
-  **Build** – Pakete auf den GitHub-Runnern: macOS Apple Silicon (`build-macos.sh`, macos-latest), Linux
+  **Build** – Pakete auf den GitHub-Runnern: Linux
   deb/rpm/AppImage (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm),
   Flatpak (Container gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ);
   **Test** – `cargo test` beider Workspaces, `node --check` für `ui/*.js`;
@@ -60,16 +60,19 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
   Gitleaks über die ganze Historie (Ausnahmen in `.gitleaks.toml`), CodeQL für Rust, JavaScript und
   Actions (`ui/vendor` ausgenommen; Ergebnisse unter Security › Code scanning);
   **Release**.
+- **macOS baut nicht die Pipeline, sondern der Mac** (seit 2026-12-15, Wunsch des Nutzers – so ist die App
+  mit dem eigenen Mac-Zertifikat signiert): `CI=true packaging/build-macos.sh --upload` hängt die .dmg per
+  `packaging/upload-github.sh` an das Release v<Version> (legt es an, falls die Pipeline noch nicht fertig
+  ist; die Pipeline lädt dann per `--clobber` dazu). Token in `~/.config/github-token` (fein granuliert,
+  Contents: Read and write, chmod 600) – nie ins Repo, nie in den Chat. `entwicklungsstand` hat kein .dmg.
 - Push auf `main` (außer reinen .md-Änderungen) und „Run workflow“: alle Pakete an die Vorabversion
   `entwicklungsstand` (Release samt Tag wird bei jedem Lauf ersetzt). Pull Requests: nur Test und Security.
 - Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
   `packaging/release-notes/v<Version>.md`, sonst automatisch. Der Tag muss zur Version in Cargo.toml passen.
-  Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; macOS, Linux, Windows, Test und
+  Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; Linux, Windows, Test und
   Security nicht.
-- Signatur über Repository-Secrets (optional): `MACOS_SIGN_KEY_B64`/`MACOS_SIGN_CRT_B64` (Base64 von
-  `codesign.key`/`codesign.crt` aus `~/.config/verbindungsmanager-signing` auf dem Mac – dasselbe Mac-Zertifikat,
-  damit Schlüsselbund-Freigaben erhalten bleiben), `WIN_SIGN_PFX_B64`/`WIN_SIGN_PFX_PASS` (Windows-Zertifikat
-  vom Linux-Rechner als PFX). Ohne: Mac ad hoc, Windows unsigniert.
+- Signatur über Repository-Secrets (optional): `WIN_SIGN_PFX_B64`/`WIN_SIGN_PFX_PASS` (Windows-Zertifikat
+  vom Linux-Rechner als PFX). Ohne: Windows unsigniert.
 - Laufstatus ohne Anmeldung: `https://api.github.com/repos/blackefect/c-connect/actions/runs`.
 - README: Download-Knopf und Badges zeigen auf `releases/latest` – das ist nur das neueste *fertige*
   Release (Tag), nicht `entwicklungsstand`.
@@ -115,7 +118,9 @@ Release-Ablauf (seit 2026-12-15 über die GitHub-Pipeline):
 2. Release-Notizen `packaging/release-notes/v<Version>.md` (Stil wie v2.7.x: „Neu in …“,
    „Installation“ mit einer Zeile je System).
 3. Commit auf `main`, Tag `v<Version>`, beides nach GitHub pushen.
-4. Pipeline abwarten, dann prüfen: Am Release hängen dmg, exe, deb, rpm, AppImage, pkg.tar.zst
+4. Mac: `git fetch --tags && git checkout v<Version>`, `CI=true packaging/build-macos.sh --upload`,
+   danach `git checkout main`.
+5. Pipeline abwarten, dann prüfen: Am Release hängen dmg, exe, deb, rpm, AppImage, pkg.tar.zst
    und flatpak; `releases/latest` zeigt auf die neue Version.
 Lokal bauen (`build-linux.sh`, danach `build-windows.sh` – nicht parallel, beide nutzen `target/`)
 bleibt zum Testen möglich; die Windows-Ausgabe meldet für Setup, Programm und `vm-remote` je
@@ -132,7 +137,7 @@ macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund 
 `apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP.
 
 Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket;
-seit 2026-12-15 baut die Pipeline das macOS-Paket (macos-latest), lokal nur noch zum Testen:
+seit 2026-12-15 baut der Mac das macOS-Paket selbst und hängt es mit `--upload` an das GitHub-Release:
 - Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
   baut; **keine macOS-spezifischen Code-Änderungen nötig**.
 - `CI=true packaging/build-macos.sh` erzeugt `dist/C-Connect_<Ver>_aarch64.dmg`
@@ -167,7 +172,7 @@ Ablauf auf dem Mac:
    und wieder lesen, Tresor, Sync-Datei. Log von vm-remote: `~/.cache/verbindungsmanager/vm-remote.log`
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
-5. Veröffentlicht wird über die Pipeline (Tag pushen), nicht vom Mac aus.
+5. Veröffentlichen: `CI=true packaging/build-macos.sh --upload` (auf dem Tag-Stand, siehe oben).
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 
 Signatur: selbstsigniert, nicht notarisiert (kein Apple-Entwicklerkonto). Auf dem Mac liegt seit
