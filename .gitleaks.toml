@@ -12,3 +12,8 @@ paths = [
   '''^THIRD-PARTY-NOTICES\.md$''',
   '''^licenses/''',
 ]
+# Fehlalarme der Regel generic-api-key (liegen in der Historie, daher hier statt im Code):
+regexes = [
+  '''^(Strg|Ctrl|Cmd|Alt|Umschalt|Shift)(\+[A-Za-z0-9]+)+$''',   # Tastenkürzel in Menüs: key: 'Strg+Umschalt+A'
+  '''^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$''',                           # Namen von Secrets/Variablen: MACOS_SIGN_CRT_B64
+]
