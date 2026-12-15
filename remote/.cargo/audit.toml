@@ -1,0 +1,11 @@
+# cargo audit: bewusst hingenommene Meldungen im RDP/VNC-Modul. IronRDP 0.17 (über picky) gibt diese
+# Vorabversionen fest vor; beim nächsten IronRDP-Update erneut prüfen und die Einträge entfernen.
+[advisories]
+ignore = [
+    # rsa 0.10.0-rc (Marvin-Angriff): betrifft nur das Entschlüsseln mit einem privaten RSA-Schlüssel.
+    # vm-remote ist RDP-Client und verschlüsselt nur mit dem öffentlichen Schlüssel des Servers.
+    "RUSTSEC-2023-0071",
+    # curve25519-dalek 5.0.0-rc.1: Rechenfehler nur im AVX-512-Backend; das ist nur mit
+    # curve25519_dalek_backend="unstable_avx512" auf x86_64 aktiv, hier nie (Standard-Build, arm64).
+    "RUSTSEC-2026-0620",
+]
