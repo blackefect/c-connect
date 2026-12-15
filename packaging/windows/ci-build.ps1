@@ -1,5 +1,5 @@
-# Baut den Windows-Installer (NSIS) direkt unter Windows – für den GitHub-Runner (.github/workflows/build.yml)
-# bzw. den GitLab-Runner „windows“, läuft aber auch von Hand in einer PowerShell im Repo:
+# Baut den Windows-Installer (NSIS) direkt unter Windows – für den GitHub-Runner (.github/workflows/build.yml),
+# läuft aber auch von Hand in einer PowerShell im Repo:
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\ci-build.ps1
 # Voraussetzungen: Rust (MSVC), Visual Studio Build Tools mit Windows SDK (signtool).
 # Die Tauri-CLI installiert das Skript bei Bedarf selbst.

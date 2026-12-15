@@ -14,7 +14,7 @@ Dateien `C-Connect_<Ver>_…`). Absichtlich beim alten Namen bleiben – nicht �
 Konfigurations- und Cache-Ordner `verbindungsmanager`, App-Kennung `de.local.verbindungsmanager`
 (auch Flatpak-ID), `APP_SCHEMA` im Schlüsselbund, Format-Kennungen (`verbindungsmanager-sync`,
 `-vault`, `-export`), Dateiendungen `.vm*`, Signaturordner `~/.config/verbindungsmanager-signing`
-samt `Verbindungsmanager-Codesigning.cer` darin, GitLab-Repo `root/verbindungsmanager`.
+samt `Verbindungsmanager-Codesigning.cer` darin.
 Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Aufbau
@@ -28,42 +28,51 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
   Einmal-Token). Muss neben dem Hauptprogramm liegen; im Bundle über Tauris `externalBin`
   (`binaries/vm-remote-<Zieltriple>`), unter macOS in `Contents/MacOS`.
   Getrennter Workspace, weil IronRDP Vorabversionen von picky/pkcs1 pinnt, die mit russh kollidieren.
-- `packaging/` – Build- und Upload-Skripte (siehe unten). Den veralteten GitHub-Workflow
-  (`.github/workflows/installer.yml`, kannte `vm-remote` nicht) gibt es seit der Veröffentlichung
-  auf GitHub nicht mehr – gebaut wird mit den Skripten.
+- `packaging/` – Build-Skripte je System (siehe unten), Release-Notizen, `third-party-notices.py`
+  (erzeugt `THIRD-PARTY-NOTICES.md`). Pipeline: `.github/workflows/build.yml`.
+- `docs/` – ausführliche Doku (Bedienung, Technik/Sicherheit, Bauen); README.md bleibt kurz.
 
 ## Git und Releases
-- **Das GitLab (172.20.40.20) wird seit 2026-12-15 nicht mehr genutzt** (Wunsch des Nutzers): nichts mehr dorthin
-  pushen oder hochladen; Code, Releases und Pakete nur noch auf GitHub. Die GitLab-Hinweise unten sind veraltet.
-- Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
-  Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
+- **Nur noch GitHub** (seit 2026-12-15, Wunsch des Nutzers): Code, Releases und Pakete. Das frühere
+  selbst gehostete GitLab wird nicht mehr genutzt – nichts mehr dorthin pushen oder hochladen.
 - Öffentlich auf GitHub: `git@github.com:blackefect/c-connect.git` (Remote `github`), MIT-Lizenz.
+  Remote `origin` zeigt noch auf das alte GitLab – nicht mehr nutzen.
   Pushen auf GitHub nur aus der Shell des Nutzers (Schlüssel `~/.ssh/github`).
-- Aktiver Branch: **`sync-und-tresor`** (noch nicht in `main` gemergt). Releases werden von dort getaggt (`v2.4.0` … aktuell `v2.7.9`).
+- Aktiver Branch: **`main`** (seit 2026-12-15; vorher `sync-und-tresor`, von dort wurden die Releases bis
+  einschließlich 2.8.1 getaggt).
 - Version steht in `Cargo.toml`, `remote/Cargo.toml`, `tauri.conf.json`, `packaging/arch/PKGBUILD`
-  und `packaging/flatpak/de.local.verbindungsmanager.metainfo.xml` – beim Erhöhen alle anpassen.
+  und `packaging/flatpak/de.local.*.metainfo.xml` – beim Erhöhen alle anpassen.
   Danach `cd remote && cargo update --offline -w`, sonst steht in `remote/Cargo.lock` noch die alte
   Version, und die Build-Skripte (bauen `vm-remote` mit `--locked`) brechen ab („cannot update the
   lock file … because --locked was passed“) – so bei 2.7.1 passiert. Beide Lock-Dateien mitcommitten.
 - Commits enden mit `Co-Authored-By: Claude …`; nur committen/pushen, wenn der Nutzer es will.
-- Pakete hochladen und ans Release hängen: `packaging/upload-release.sh <Version> [Dateien]`
-  (Token aus `GITLAB_TOKEN` oder `~/.config/gitlab-token`, nie ins Repo). Ein Link gleichen
-  Namens wird ersetzt.
+- Release: Notizen nach `packaging/release-notes/v<Version>.md`, Tag `v<Version>` pushen – die Pipeline
+  baut alle Pakete und legt das Release an. Nach Abhängigkeits-Updates
+  `python3 packaging/third-party-notices.py` laufen lassen.
 
 ## Builds auf GitHub (`.github/workflows/build.yml`)
-- Jeder Push auf `main`/`sync-und-tresor` (außer reinen .md-Änderungen) und „Run workflow“ von Hand bauen alle
-  Pakete auf den GitHub-Runnern: macOS Apple Silicon (`build-macos.sh`, Runner macos-latest), Linux deb/rpm/AppImage
-  (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm), Flatpak (Container
-  gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Die Pakete hängen danach direkt
-  herunterladbar an der Vorabversion `entwicklungsstand` (Release samt Tag wird bei jedem Lauf ersetzt).
+- Stufen (laufen parallel, veröffentlicht wird nur, wenn alle grün sind):
+  **Build** – Pakete auf den GitHub-Runnern: macOS Apple Silicon (`build-macos.sh`, macos-latest), Linux
+  deb/rpm/AppImage (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm),
+  Flatpak (Container gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ);
+  **Test** – `cargo test` beider Workspaces, `node --check` für `ui/*.js`;
+  **Security** – `cargo audit` beider Workspaces (begründete Ausnahmen in `remote/.cargo/audit.toml`),
+  Gitleaks über die ganze Historie (Ausnahmen in `.gitleaks.toml`), CodeQL für Rust, JavaScript und
+  Actions (`ui/vendor` ausgenommen; Ergebnisse unter Security › Code scanning);
+  **Release**.
+- Push auf `main` (außer reinen .md-Änderungen) und „Run workflow“: alle Pakete an die Vorabversion
+  `entwicklungsstand` (Release samt Tag wird bei jedem Lauf ersetzt). Pull Requests: nur Test und Security.
 - Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
   `packaging/release-notes/v<Version>.md`, sonst automatisch. Der Tag muss zur Version in Cargo.toml passen.
-  Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; macOS, Linux und Windows nicht.
+  Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; macOS, Linux, Windows, Test und
+  Security nicht.
 - Signatur über Repository-Secrets (optional): `MACOS_SIGN_KEY_B64`/`MACOS_SIGN_CRT_B64` (Base64 von
   `codesign.key`/`codesign.crt` aus `~/.config/verbindungsmanager-signing` auf dem Mac – dasselbe Mac-Zertifikat,
   damit Schlüsselbund-Freigaben erhalten bleiben), `WIN_SIGN_PFX_B64`/`WIN_SIGN_PFX_PASS` (Windows-Zertifikat
   vom Linux-Rechner als PFX). Ohne: Mac ad hoc, Windows unsigniert.
-- Laufstatus ohne Anmeldung: `https://api.github.com/repos/blackefect/<repo>/actions/runs`.
+- Laufstatus ohne Anmeldung: `https://api.github.com/repos/blackefect/c-connect/actions/runs`.
+- README: Download-Knopf und Badges zeigen auf `releases/latest` – das ist nur das neueste *fertige*
+  Release (Tag), nicht `entwicklungsstand`.
 
 ## Bauen
 | Plattform | Skript | Ergebnis in `dist/` |
@@ -78,7 +87,7 @@ Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptp
 ## Linux und Windows – Stand und Arbeit von einem anderen Gerät
 Gebaut wird beides auf einem Linux-Rechner; Windows per Cross-Compile, einen Windows-Rechner
 braucht es nicht. Stand 2026-12-07 (Manjaro, Rust 1.100.1, tauri-cli 2.13.0, Docker 29,
-Flatpak 1.18): 2.6.0 für Linux und Windows gebaut und am Release; Linux-Build (alle fünf
+Flatpak 1.18): Linux-Build (alle fünf
 Formate, mit Flatpak) ~20 Min., Windows-Build ~5 Min.
 
 Voraussetzungen auf einem neuen Linux-Gerät:
@@ -96,23 +105,21 @@ Voraussetzungen auf einem neuen Linux-Gerät:
 - **Nicht im Repo, von Hand mitnehmen** (sicher kopieren, z. B. per scp – nie committen):
   `~/.config/verbindungsmanager-signing/` (`codesign.key`, `codesign.crt`,
   `Verbindungsmanager-Codesigning.cer`) für die Windows-Signatur – ohne bleibt der Installer
-  unsigniert, ein neues Zertifikat (`make-cert.sh`) hieße anderer Herausgeber für die Nutzer;
-  `~/.config/gitlab-token` (Recht `api`) für das Hochladen; SSH-Schlüssel für
-  `git@172.20.40.20`. Das GitLab ist nur im lokalen Netz (172.20.40.20) erreichbar.
+  unsigniert, ein neues Zertifikat (`make-cert.sh`) hieße anderer Herausgeber für die Nutzer.
+  Für die Pipeline dasselbe Zertifikat als Secret hinterlegen (siehe „Builds auf GitHub“).
 
-Release-Ablauf (so für 2.6.0 gemacht):
+Release-Ablauf (seit 2026-12-15 über die GitHub-Pipeline):
 1. Version an allen fünf Stellen erhöhen (siehe „Git und Releases“), im metainfo eine
    `<release>`-Zeile ergänzen, `cd remote && cargo update --offline -w`.
-   `cargo build && cargo test`, `cd remote && cargo build`.
-2. Commit auf `sync-und-tresor`, Tag `v<Version>`, beides pushen.
-3. `packaging/build-linux.sh`, danach `packaging/build-windows.sh` (nicht parallel – beide
-   nutzen `target/`). Prüfen: Die Windows-Ausgabe meldet für Setup, `c-connect.exe` und
-   `vm-remote` je „Signature verification: ok“.
-4. Release-Notizen schreiben (Stil wie bei v2.5.4/v2.6.0: „Neu in …“, „Installation“ mit einer
-   Zeile je System, macOS-Zeile gleich mit) und
-   `packaging/upload-release.sh --notes notizen.md <Version>` – legt das Release an und lädt alle
-   Pakete dieser Version aus `dist/` samt `C-Connect-Codesigning.cer`.
-5. Mac: siehe unten, dann prüfen, dass am Release acht Links hängen.
+   `cargo build && cargo test`, `cd remote && cargo build && cargo test`.
+2. Release-Notizen `packaging/release-notes/v<Version>.md` (Stil wie v2.7.x: „Neu in …“,
+   „Installation“ mit einer Zeile je System).
+3. Commit auf `main`, Tag `v<Version>`, beides nach GitHub pushen.
+4. Pipeline abwarten, dann prüfen: Am Release hängen dmg, exe, deb, rpm, AppImage, pkg.tar.zst
+   und flatpak; `releases/latest` zeigt auf die neue Version.
+Lokal bauen (`build-linux.sh`, danach `build-windows.sh` – nicht parallel, beide nutzen `target/`)
+bleibt zum Testen möglich; die Windows-Ausgabe meldet für Setup, Programm und `vm-remote` je
+„Signature verification: ok“.
 
 Prüfen der Oberfläche ohne Bildschirm: Auf dem Linux-Rechner gibt es kein node/deno; JS lässt
 sich mit `python3-gi` + WebKit2 4.1 (`Gtk.OffscreenWindow`) prüfen – `ui/index.html` mit
@@ -124,8 +131,8 @@ kollidiert mit util.js). Fehler über `window.onerror` sammeln, Bilder per `get_
 macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund über `keyring` mit
 `apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP.
 
-Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket,
-ab 2.6.0 als `C-Connect_<Ver>_aarch64.dmg` (~16 MB) vom Mac aus direkt hochgeladen:
+Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket;
+seit 2026-12-15 baut die Pipeline das macOS-Paket (macos-latest), lokal nur noch zum Testen:
 - Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
   baut; **keine macOS-spezifischen Code-Änderungen nötig**.
 - `CI=true packaging/build-macos.sh` erzeugt `dist/C-Connect_<Ver>_aarch64.dmg`
@@ -147,27 +154,12 @@ ab 2.6.0 als `C-Connect_<Ver>_aarch64.dmg` (~16 MB) vom Mac aus direkt hochgelad
   Gemessen: Knopfmitte = y − 2 pt. Platzhalter `.wc-native` (78 px) muss zur Breite passen.
 - Startbildschirm (`#splash` in index.html, Logo inline als SVG): mindestens ~1,2 s ab Seitenstart,
   blendet nach `init()` aus (`hideSplash()`).
-- Hochladen vom Mac (2.6.0): `--upload` braucht das Token in `~/.config/gitlab-token` (prüft das
-  Skript vor dem Build); das Release sollte vorher vom Linux-Rechner angelegt sein, dann genügt
-  `--upload` ohne `--notes`, und die Release-Beschreibung enthält die macOS-Zeile schon.
-  Meldet das Skript „Release v<Version> existiert nicht“, per API nachsehen
-  (`GET /projects/1/releases/v<Version>` → 404), statt der Aussage „ist angelegt“ zu trauen (2.7.8).
-  Die .dmg liegt dann schon in `dist/`, nicht neu bauen. Auf Wunsch kann der Mac das Release anlegen:
-  Notizen im Stil des Vorgängers (Beschreibung per API holen), Schlusszeile „Die Linux- und
-  Windows-Pakete folgen in Kürze.“, dann `packaging/upload-release.sh --notes <datei> <Version>
-  dist/C-Connect_<Version>_aarch64.dmg`. Der Linux-Rechner lädt danach mit
-  `upload-release.sh <Version>` ohne `--notes` hoch, und die Schlusszeile wird entfernt.
-- **Falle:** Vor dem Bauen unbedingt `git fetch --tags origin && git checkout v<Version>`. Beim
-  ersten Versuch für 2.6.0 lief auf dem Mac noch der alte Stand: Das alte `build-macos.sh` kannte
-  `--upload` nicht, überging die Option stillschweigend, baute die alte Version und lud nichts
-  hoch – ohne Fehlermeldung. Nach dem Hochladen prüfen: Am Release muss der Link „macOS Apple
-  Silicon (.dmg)“ hängen (`GET /projects/1/releases/v<Version>/assets/links`), der
-  Download-Link `…/releases/v<Version>/downloads/C-Connect_<Ver>_aarch64.dmg` muss 200 liefern.
+- Lokaler Build für einen bestimmten Stand: vorher `git fetch --tags && git checkout v<Version>`
+  (beim ersten Versuch für 2.6.0 lief noch der alte Stand und baute die alte Version).
 
 Ablauf auf dem Mac:
 1. Voraussetzungen: `xcode-select --install`, Rust über rustup,
-   `cargo install tauri-cli --version "^2" --locked`. SSH-Schlüssel für das GitLab und Token in
-   `~/.config/gitlab-token` richtet der Nutzer ein.
+   `cargo install tauri-cli --version "^2" --locked`.
 2. `cargo build` und `cargo test`, Kompilierfehler unter macOS beheben.
 3. `packaging/build-macos.sh` (ohne Bildschirmsitzung, z. B. über SSH: `CI=true` setzen).
 4. App starten und prüfen: Fenster/Ampel und Kopfleiste (Ziehen, Doppelklick), SSH-Terminal,
@@ -175,12 +167,7 @@ Ablauf auf dem Mac:
    und wieder lesen, Tresor, Sync-Datei. Log von vm-remote: `~/.cache/verbindungsmanager/vm-remote.log`
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
-5. Hochladen: `git fetch --tags origin && git checkout v<Version>`, dann
-   `CI=true packaging/build-macos.sh --upload` (baut und hängt die .dmg an das Release;
-   oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_aarch64.dmg`).
-   Danach `git checkout sync-und-tresor`. Steht in der Release-Beschreibung noch
-   „macOS-Pakete … nicht enthalten“, anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`,
-   Feld `description`) und eine Installationszeile für macOS ergänzen.
+5. Veröffentlicht wird über die Pipeline (Tag pushen), nicht vom Mac aus.
 6. Erkenntnisse (Pfade, Eigenheiten, Fehlerbehebungen) hier in CLAUDE.md festhalten.
 
 Signatur: selbstsigniert, nicht notarisiert (kein Apple-Entwicklerkonto). Auf dem Mac liegt seit
@@ -223,7 +210,7 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   Vorrang-Reihenfolge; fehlt die Kategorie = russh-Vorgabe). `ssh::preferred()` baut daraus
   `russh::Preferred` (KEX-Erweiterungen `ext-info-*`/`kex-strict-*` werden immer angehängt),
   `ssh_algorithms` liefert der Oberfläche Vorgabe und alle Namen. Gilt für SSH, SFTP und
-  Schlüssel-Übertragen (alle über `ssh::connect`). Getestet gegen das GitLab (172.20.40.20:22).
+  Schlüssel-Übertragen (alle über `ssh::connect`). Getestet gegen einen OpenSSH-Server im LAN.
   **Falle (in 2.7.6/2.7.7, behoben in 2.7.8):** `row(title, subtitle, …)` in dialogs.js legt das
   `.s`-Element nur bei einem nicht leeren Untertitel an. Ein `querySelector('.s')` danach liefert
   sonst `null`, der Fehler bricht asynchron aufgebaute Abschnitte still ab (hier blieb nur die
