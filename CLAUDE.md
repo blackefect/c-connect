@@ -50,7 +50,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Builds auf GitHub (`.github/workflows/build.yml`)
 - Jeder Push auf `main`/`sync-und-tresor` (außer reinen .md-Änderungen) und „Run workflow“ von Hand bauen alle
-  Pakete auf den GitHub-Runnern: macOS universal (`build-macos.sh`, Runner macos-14), Linux deb/rpm/AppImage
+  Pakete auf den GitHub-Runnern: macOS universal (`build-macos.sh`, Runner macos-latest), Linux deb/rpm/AppImage
   (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm), Flatpak (Container
   gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Ergebnisse als Artefakte am Lauf.
 - Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
