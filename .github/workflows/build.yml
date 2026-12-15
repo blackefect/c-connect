@@ -1,8 +1,10 @@
 # Pakete auf den GitHub-Runnern bauen.
-#   Push auf den Hauptzweig oder Start von Hand: alle Pakete bauen und als Artefakte ablegen (Probelauf).
-#   Push eines Tags v<Version>:                 zusätzlich das GitHub-Release anlegen und alle Pakete
-#                                               anhängen (Text aus packaging/release-notes/v<Version>.md,
+#   Push auf den Hauptzweig oder Start von Hand: alle Pakete bauen und an die Vorabversion
+#                                               „entwicklungsstand“ hängen (wird bei jedem Lauf ersetzt).
+#   Push eines Tags v<Version>:                 Release v<Version> anlegen und alle Pakete anhängen
+#                                               (Text aus packaging/release-notes/v<Version>.md,
 #                                               sonst automatisch aus den Commits).
+# Pakete direkt laden: https://github.com/<Konto>/<Repo>/releases/download/<Tag>/<Datei>
 # Ablauf für ein Release: Version an allen Stellen erhöhen (siehe CLAUDE.md), committen,
 #   git tag v<Version> && git push origin <zweig> v<Version>
 #
@@ -199,10 +201,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  release:
-    name: GitHub-Release
-    # Arch und Flatpak sind schön, aber kein Grund, das Release aufzuhalten
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
+  publish:
+    name: Auf GitHub veröffentlichen
+    # Arch und Flatpak sind schön, aber kein Grund, die Veröffentlichung aufzuhalten
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
     needs: [macos, linux, arch, flatpak, windows]
     runs-on: ubuntu-latest
     steps:
@@ -210,21 +212,39 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: art
-      - name: Pakete sammeln und prüfen
+      - name: Pakete sammeln
         run: |
           mkdir -p dist
-          for a in macos linux arch flatpak windows; do [ -d "art/$a" ] && cp art/$a/* dist/ || echo "::warning::Keine Pakete von $a"; done
+          for a in macos linux arch flatpak windows; do
+            if [ -d "art/$a" ]; then cp art/$a/* dist/; else echo "::warning::Keine Pakete von $a"; fi
+          done
           ls -l dist
+      - name: Release anlegen und Pakete anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          [ "v$VER" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $VER in Cargo.toml"; exit 1; }
           PRODUCT=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' tauri.conf.json | head -1)
-          echo "TITLE=$PRODUCT $VER" >> "$GITHUB_ENV"
-          NOTES="packaging/release-notes/$GITHUB_REF_NAME.md"
-          if [ -f "$NOTES" ]; then echo "NOTES=$NOTES" >> "$GITHUB_ENV"; fi
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: ${{ env.TITLE }}
-          body_path: ${{ env.NOTES }}
-          generate_release_notes: ${{ env.NOTES == '' }}
-          files: dist/*
-          fail_on_unmatched_files: true
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # fertige Version: Tag v<Version>
+            [ "v$VER" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $VER in Cargo.toml"; exit 1; }
+            NOTES="packaging/release-notes/$GITHUB_REF_NAME.md"
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" dist/* --clobber      # erneuter Lauf: Pakete ersetzen
+            elif [ -f "$NOTES" ]; then
+              gh release create "$GITHUB_REF_NAME" dist/* --title "$PRODUCT $VER" --notes-file "$NOTES" --latest
+            else
+              gh release create "$GITHUB_REF_NAME" dist/* --title "$PRODUCT $VER" --generate-notes --latest
+            fi
+          else
+            # jeder andere Lauf: Vorabversion „entwicklungsstand“ mit dem neuesten Build ersetzen
+            TAG=entwicklungsstand
+            cat > notes.md <<NOTES
+          Automatischer Build vom Zweig \`$GITHUB_REF_NAME\`, Stand $(git log -1 --format='%h – %s' "$GITHUB_SHA") ($(date -u +%Y-%m-%d)).
+          Version $VER, noch nicht freigegeben – fertige Versionen stehen unter den anderen Releases.
+          NOTES
+            gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "$PRODUCT – Entwicklungsstand ($VER)" --notes-file notes.md
+          fi
+          echo "Herunterladen: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"

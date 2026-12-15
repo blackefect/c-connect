@@ -33,6 +33,8 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
   auf GitHub nicht mehr – gebaut wird mit den Skripten.
 
 ## Git und Releases
+- **Das GitLab (172.20.40.20) wird seit 2026-12-15 nicht mehr genutzt** (Wunsch des Nutzers): nichts mehr dorthin
+  pushen oder hochladen; Code, Releases und Pakete nur noch auf GitHub. Die GitLab-Hinweise unten sind veraltet.
 - Remote: selbst gehostetes GitLab `http://172.20.40.20/root/verbindungsmanager` (Projekt-ID 1),
   Push per SSH `git@172.20.40.20:root/verbindungsmanager.git`.
 - Öffentlich auf GitHub: `git@github.com:blackefect/c-connect.git` (Remote `github`), MIT-Lizenz.
@@ -52,7 +54,8 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 - Jeder Push auf `main`/`sync-und-tresor` (außer reinen .md-Änderungen) und „Run workflow“ von Hand bauen alle
   Pakete auf den GitHub-Runnern: macOS Apple Silicon (`build-macos.sh`, Runner macos-latest), Linux deb/rpm/AppImage
   (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm), Flatpak (Container
-  gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Ergebnisse als Artefakte am Lauf.
+  gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Die Pakete hängen danach direkt
+  herunterladbar an der Vorabversion `entwicklungsstand` (Release samt Tag wird bei jedem Lauf ersetzt).
 - Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
   `packaging/release-notes/v<Version>.md`, sonst automatisch. Der Tag muss zur Version in Cargo.toml passen.
   Arch oder Flatpak dürfen scheitern, ohne das Release aufzuhalten; macOS, Linux und Windows nicht.
