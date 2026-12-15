@@ -274,12 +274,12 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
   const cmdGroup = h('div', {class: 'group'}, h('h3', {}, isFolder ? 'Befehle für enthaltene Verbindungen' : 'Befehle'),
     h('p', {class: 'desc'}, isFolder
       ? 'Diese Befehlsgruppen gelten für alle SSH-Verbindungen und lokalen Shells in diesem Ordner und in Unterordnern – zusätzlich zu deren eigenen.'
-      : 'Befehlsgruppen, deren Befehle im Tab zur Auswahl stehen; Gruppen übergeordneter Ordner gelten mit. Ist in einer Gruppe ein Update-Befehl markiert, nutzt ihn der Knopf „System aktualisieren“; sonst wird die Paketverwaltung des Hosts erkannt.'),
+      : 'Befehlsgruppen, deren Befehle im Tab zur Auswahl stehen; Gruppen übergeordneter Ordner gelten mit. Ist in einer Gruppe ein Update-Befehl markiert, nutzt ihn „System aktualisieren“ im Befehlsmenü des Tabs; sonst wird die Paketverwaltung des Hosts erkannt.'),
     cmdPicker.el,
     h('div', {style: {marginTop: '8px'}}, h('button', {onclick: async () => {
       const before = JSON.stringify((editing && node.cmdGroups) || null);
       const keep = cmdPicker.values();
-      if (!await openCommandGroups()) { cmdPicker.render(); return; }
+      await new Promise(r => openPreferences('cmds', null, r));
       // in der Verwaltung für diesen Host geänderte Zuweisung übernehmen, sonst die Auswahl hier behalten
       const after = (editing && node.cmdGroups) || null;
       cmdPicker.set(JSON.stringify(after) !== before ? after : keep);

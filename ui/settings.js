@@ -18,8 +18,8 @@ function fullTheme(t) {
 }
 function setSetting(k, v) { S.settings[k] = v; saveSettings(); }
 
-function openPreferences(page = 'look', editTheme = null) {
-  const pages = [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'], ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
+function openPreferences(page = 'look', editTheme = null, onClose = null) {
+  const pages = [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'], ['cmds', 'Befehle', 'cmds'], ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
   const nav = h('nav');
   const body = h('div', {class: 'page'});
   const root = h('div', {class: 'prefs'}, nav, body);
@@ -27,9 +27,10 @@ function openPreferences(page = 'look', editTheme = null) {
   function show(p) {
     current = p;
     clear(nav).append(...pages.map(([k, l, i]) => h('button', {class: k === p ? 'active' : '', onclick: () => show(k)}, ico(i), h('span', {}, l))));
-    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
+    body.classList.toggle('flush', p === 'cmds');   // Befehlsgruppen: eigene Aufteilung (Liste | Bearbeiten) über die volle Breite
+    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, cmds: () => cmdGroupsPage(), data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
   }
-  const m = openModal({title: 'Einstellungen', cls: 'wide', body: root});
+  const m = openModal({title: 'Einstellungen', cls: 'wide', body: root, onClose});
   m.box.querySelector('.mbody').style.padding = '0';
   show(page);
   if (editTheme) themeEditor(editTheme === 'new' ? null : editTheme);

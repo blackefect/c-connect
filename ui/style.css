@@ -637,15 +637,14 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 @keyframes splash-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #splash *, #splash { animation: none !important; transition: none !important; } }
 
-/* Befehlsgruppen: Knopf „System aktualisieren“ mit Auswahl, Verwaltungsfenster */
-.split { display: inline-flex; align-items: center; }
-.split.hidden { display: none; }
-#update-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 5px; }
-#cmdmenu-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; padding-left: 2px; padding-right: 4px; }
-#cmdmenu-btn svg.i { width: 13px; height: 13px; }
+/* Befehlsgruppen: Befehlsmenü in der Kopfleiste, Seite Einstellungen › Befehle */
 .popover .mh { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--dim); white-space: nowrap; }
-.modal .mbody:has(> .cmd-mgr) { padding: 0; display: flex; }
-.cmd-mgr { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--border); }
+.prefs .page.flush { padding: 0; display: flex; overflow: hidden; }
+.cmd-mgr { display: flex; flex: 1; min-height: 0; }
+.cmd-ghead { display: flex; align-items: center; gap: 8px; margin: 0 0 6px 2px; }
+.cmd-ghead h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 700; }
+.cmd-ghead button { display: inline-flex; align-items: center; gap: 4px; }
+.cmd-ghead svg.i { width: 13px; height: 13px; }
 .cmd-side { width: 220px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border);
   background: color-mix(in srgb, var(--fg) 2%, transparent); }
 .cmd-list { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }

@@ -65,17 +65,17 @@ Protokoll und letzte Adresse je Protokoll merkt sich der Dialog.
 
 ## System aktualisieren und Befehlsgruppen
 
-Im SSH-Tab (und in der lokalen Shell unter macOS/Linux) steht oben rechts der Knopf
-**System aktualisieren**: Er gibt den Update-Befehl im Terminal ein, als hätte man ihn getippt
-(`sudo` fragt dort nach dem Passwort). Ohne eigenen Befehl erkennt er die Paketverwaltung
-(apt, dnf, yum, pacman, zypper, apk, Homebrew). Der Pfeil daneben öffnet die Auswahl aller
-Befehle, die dem Host zugewiesen sind.
+Im SSH-Tab (und in der lokalen Shell unter macOS/Linux) öffnet der Knopf **Befehle** oben rechts
+ein Menü: **System aktualisieren** gibt den Update-Befehl im Terminal ein, als hätte man ihn
+getippt (`sudo` fragt dort nach dem Passwort). Ohne eigenen Befehl wird die Paketverwaltung
+erkannt (apt, dnf, yum, pacman, zypper, apk, Homebrew). Darunter stehen alle Befehle der Gruppen,
+die dem Host zugewiesen sind.
 
-Befehle werden in **Befehlsgruppen** gebündelt (Menü › Befehlsgruppen, auch aus dem
-Verbindungsdialog unter *Befehle*): Gruppen anlegen oder aus einer Vorlage übernehmen
-(Debian/Ubuntu, Fedora/RHEL, Arch, openSUSE, Alpine, Docker, Systemzustand), je Befehl
+Verwaltet werden die **Befehlsgruppen** zentral unter **Einstellungen › Befehle**: Gruppen
+anlegen oder aus einer Vorlage übernehmen (Debian/Ubuntu, Fedora/RHEL, Arch, openSUSE, Alpine,
+Docker, Systemzustand), je Gruppe beliebig viele Befehle (*Befehl hinzufügen*), je Befehl
 optional *Vor dem Ausführen nachfragen*, ein Befehl je Gruppe kann der Update-Befehl sein.
-Zugewiesen wird im Fenster der Gruppe (Liste der Ordner und Hosts) oder im Dialog der
+Änderungen gelten sofort. Zugewiesen wird dort (Liste der Ordner und Hosts) oder im Dialog der
 Verbindung bzw. des Ordners. Ein Ordner gibt seine Gruppen an alle Verbindungen darin weiter,
 auch in Unterordnern; sie gelten zusätzlich zu den eigenen der Verbindung. Ist die
 Mehrfacheingabe an, laufen die Befehle nach einer Rückfrage in allen angehakten Tabs – beim

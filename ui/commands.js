@@ -1,7 +1,7 @@
 'use strict';
 // Befehlsgruppen: vorkonfigurierte Befehle für SSH-Tabs.
-// Knopf „System aktualisieren“ in der Kopfleiste, daneben eine Auswahl aller Befehle der
-// Gruppen, die der Verbindung zugewiesen sind.
+// Befehlsmenü in der Kopfleiste: „System aktualisieren“ und alle Befehle der Gruppen, die der
+// Verbindung (oder einem Ordner darüber) zugewiesen sind. Verwaltet in Einstellungen › Befehle.
 //   S.data.cmdGroups = [{id, name, update?: <Befehls-ID>, commands: [{id, name, cmd, confirm?}]}]
 //   an Verbindung oder Ordner: cmdGroups = [Gruppen-IDs]; Verbindungen erben die Gruppen
 //   aller übergeordneten Ordner (zusätzlich zu den eigenen)
@@ -65,7 +65,7 @@ function cmdGroupsOf(conn) {
   const ids = new Set([...(cur.cmdGroups || []), ...cmdInherited(cur).keys()]);
   return cmdGroups().filter(g => ids.has(g.id));
 }
-// Befehl für den Knopf: der erste als Update markierte Befehl einer zugewiesenen Gruppe, sonst Erkennung
+// Befehl für „System aktualisieren“: der erste als Update markierte Befehl einer zugewiesenen Gruppe, sonst Erkennung
 function updateCommandOf(conn) {
   for (const g of cmdGroupsOf(conn)) {
     const c = g.update && (g.commands || []).find(x => x.id === g.update);
@@ -89,7 +89,7 @@ function cmdSend(tab, cmd) {
 
 const Commands = {
   available(tab) { return !!tab && tab.kind === 'ssh' && !(tab.local && S.platform === 'windows'); },
-  // Knopf: System aktualisieren (jeder Host mit seinem eigenen Befehl)
+  // System aktualisieren (jeder Host mit seinem eigenen Befehl)
   async update(tab = Tabs.active) {
     if (!this.available(tab)) return;
     const targets = cmdTargets(tab);
@@ -126,17 +126,14 @@ const Commands = {
     items.push('-');
     if (!groups.length) items.push({header: 'Dieser Verbindung ist keine Befehlsgruppe zugewiesen.'});
     if (!tab.conn.adhoc && findNode(tab.conn.id)) items.push({label: 'Befehlsgruppen zuweisen …', icon: 'edit', action: () => assignGroupsDialog(tab.conn)});
-    items.push({label: 'Befehlsgruppen verwalten …', icon: 'gear', action: () => openCommandGroups()});
+    items.push({label: 'Befehlsgruppen verwalten …', icon: 'gear', action: () => openPreferences('cmds')});
     popupMenu(anchor, items);
   },
   refreshButtons() {
     const t = Tabs.active, on = this.available(t);
-    $('#cmd-split').classList.toggle('hidden', !on);
-    if (on) {
-      const up = updateCommandOf(t.conn);
-      $('#update-btn').title = (up.auto ? 'System aktualisieren – Paketverwaltung wird erkannt' : `${up.name} (Gruppe „${up.group}“)`) +
-        (Broadcast.enabled && t.bcMember ? '\nMehrfacheingabe an: in allen angehakten Tabs' : '');
-    }
+    $('#cmd-btn').classList.toggle('hidden', !on);
+    if (on) $('#cmd-btn').title = 'Befehle: System aktualisieren und Befehle der zugewiesenen Gruppen' +
+      (Broadcast.enabled && t.bcMember ? '\nMehrfacheingabe an: in allen angehakten Tabs' : '');
   },
 };
 
@@ -168,7 +165,7 @@ function cmdGroupPicker(selected, inheritedFn = () => new Map()) {
   function render() {
     for (const id of [...sel]) if (!cmdGroupById(id)) sel.delete(id);
     clear(wrap);
-    if (!cmdGroups().length) wrap.append(row('Noch keine Befehlsgruppen angelegt', 'Unter „Befehlsgruppen verwalten …“ anlegen, z. B. aus einer Vorlage.'));
+    if (!cmdGroups().length) wrap.append(row('Noch keine Befehlsgruppen angelegt', 'Unter Einstellungen › Befehle anlegen, z. B. aus einer Vorlage.'));
     const inh = inheritedFn();
     for (const g of cmdGroups()) {
       const n = (g.commands || []).length, up = g.update && (g.commands || []).find(c => c.id === g.update);
@@ -188,7 +185,7 @@ function assignGroupsDialog(conn) {
   if (!f) return;
   const node = f.node, picker = cmdGroupPicker(node.cmdGroups, () => cmdInherited(node));
   openModal({title: `Befehlsgruppen für „${node.name}“`, cls: 'mid',
-    body: h('div', {}, group(null, 'Die Befehle dieser Gruppen erscheinen im SSH-Tab in der Auswahl neben „System aktualisieren“. Gruppen eines Ordners gelten für alle Verbindungen darin. Ist in einer Gruppe ein Update-Befehl markiert, nutzt ihn der Knopf; sonst wird die Paketverwaltung erkannt.'),
+    body: h('div', {}, group(null, 'Die Befehle dieser Gruppen erscheinen im SSH-Tab im Befehlsmenü. Gruppen eines Ordners gelten für alle Verbindungen darin. Ist in einer Gruppe ein Update-Befehl markiert, nutzt ihn „System aktualisieren“; sonst wird die Paketverwaltung erkannt.'),
       h('div', {class: 'group'}, h('div', {class: 'rows'}, picker.el))),
     buttons: [{label: 'Abbrechen'}, {label: 'Speichern', kind: 'suggested', default: true, action: async () => {
       const v = picker.values();
@@ -197,9 +194,15 @@ function assignGroupsDialog(conn) {
     }}]});
 }
 
-// ---------- Verwaltung der Befehlsgruppen (eigenes Fenster) ----------
-function openCommandGroups(focusId = null) {
-  // Arbeitskopie; Zuweisungen je Gruppe als Menge von Knoten (Ordner und Verbindungen)
+// ---------- Verwaltung der Befehlsgruppen (Einstellungen › Befehle) ----------
+// Änderungen gelten sofort (wie die übrigen Einstellungsseiten); gespeichert wird kurz verzögert.
+let cmdSaveT = null;
+function cmdSaveSoon() {
+  clearTimeout(cmdSaveT);
+  cmdSaveT = setTimeout(() => { cmdSaveT = null; saveData(); }, 400);
+}
+function cmdGroupsPage(focusId = null) {
+  // Arbeitsstand (darf leere Befehle enthalten, solange man tippt); Zuweisungen je Gruppe als Menge von Knoten
   const work = JSON.parse(JSON.stringify(cmdGroups()));
   const hosts = cmdHosts();
   const assigned = {};
@@ -209,10 +212,35 @@ function openCommandGroups(focusId = null) {
   const effCount = gid => hosts.filter(x => !x.folder && (assigned[gid].has(x.node) || viaFolder(gid, x))).length;
   let cur = focusId && work.find(g => g.id === focusId) ? focusId : (work[0] && work[0].id);
 
+  // Arbeitsstand in die Daten übernehmen: leere Befehle weglassen, Namen ergänzen, Zuweisungen setzen
+  function commit() {
+    const out = work.map(g => {
+      const commands = (g.commands || []).filter(c => (c.cmd || '').trim())
+        .map(c => Object.assign({}, c, {name: (c.name || '').trim() || c.cmd.trim().split('\n')[0]}));
+      const o = {id: g.id, name: (g.name || '').trim() || 'Ohne Namen', commands};
+      if (g.update && commands.some(c => c.id === g.update)) o.update = g.update;
+      return o;
+    });
+    if (out.length) S.data.cmdGroups = out; else delete S.data.cmdGroups;
+    // Reihenfolge wie in der Verwaltung; Zuweisungen gelöschter Gruppen fallen überall weg.
+    // Eine eigene Zuweisung, die schon über einen Ordner gilt, ist doppelt und wird nicht gespeichert.
+    const listed = new Map(hosts.map(x => [x.node, x]));
+    walk(S.data, n => {
+      const x = listed.get(n);
+      if (!n.cmdGroups && !x) return;
+      const v = x ? work.filter(g => assigned[g.id].has(n) && !viaFolder(g.id, x)).map(g => g.id)
+        : n.cmdGroups.filter(id => work.some(g => g.id === id));
+      if (v.length) n.cmdGroups = v; else delete n.cmdGroups;
+    });
+    cmdSaveSoon();
+    Commands.refreshButtons();
+  }
+
   const list = h('div', {class: 'cmd-list'});
   const pane = h('div', {class: 'cmd-pane'});
+  const tplMenu = anchor => popupMenu(anchor, CMD_TEMPLATES.map(t => ({label: t.name, action: () => newGroup(t)})));
   const addBtn = h('button', {onclick: () => newGroup()}, ico('plus'), ' Neue Gruppe');
-  const tplBtn = h('button', {onclick: () => popupMenu(tplBtn, CMD_TEMPLATES.map(t => ({label: t.name, action: () => newGroup(t)})))}, ico('folderplus'), ' Aus Vorlage …');
+  const tplBtn = h('button', {onclick: () => tplMenu(tplBtn)}, ico('folderplus'), ' Aus Vorlage …');
   const root = h('div', {class: 'cmd-mgr'},
     h('div', {class: 'cmd-side'}, list, h('div', {class: 'cmd-side-btns'}, addBtn, tplBtn)), pane);
 
@@ -222,16 +250,16 @@ function openCommandGroups(focusId = null) {
       g.commands = tpl.commands.map(([name, cmd, confirm]) => Object.assign({id: uid(), name, cmd}, confirm ? {confirm: true} : {}));
       if (tpl.update !== undefined) g.update = g.commands[tpl.update].id;
     } else g.commands.push({id: uid(), name: '', cmd: ''});
-    work.push(g); assigned[g.id] = new Set(); cur = g.id; render();
+    work.push(g); assigned[g.id] = new Set(); cur = g.id; render(); commit();
     setTimeout(() => { const n = pane.querySelector('input'); if (n) { n.focus(); n.select(); } }, 30);
   }
   function renderList() {
     clear(list);
     if (!work.length) list.append(h('div', {class: 'dim small', style: {padding: '10px'}}, 'Noch keine Gruppen'));
     for (const g of work) {
-      const n = effCount(g.id);
+      const n = effCount(g.id), k = (g.commands || []).filter(c => (c.cmd || '').trim()).length;
       list.append(h('button', {class: 'cmd-item' + (g.id === cur ? ' active' : ''), onclick: () => { cur = g.id; render(); }},
-        h('div', {class: 't'}, g.name || 'Ohne Namen'), h('div', {class: 's'}, `${(g.commands || []).length} Befehle · ${n} Host${n === 1 ? '' : 's'}`)));
+        h('div', {class: 't'}, g.name || 'Ohne Namen'), h('div', {class: 's'}, `${k} Befehl${k === 1 ? '' : 'e'} · ${n} Host${n === 1 ? '' : 's'}`)));
     }
   }
   function renderPane() {
@@ -239,43 +267,46 @@ function openCommandGroups(focusId = null) {
     const g = work.find(x => x.id === cur);
     if (!g) {
       pane.append(h('div', {class: 'status-page'}, h('h1', {}, 'Befehlsgruppen'),
-        h('p', {}, 'Gruppen bündeln Befehle, z. B. für eine Distribution oder einen Dienst. Weise sie Hosts zu – im SSH-Tab stehen die Befehle dann neben dem Knopf „System aktualisieren“ zur Auswahl.'),
+        h('p', {}, 'Gruppen bündeln beliebig viele Befehle, z. B. für eine Distribution oder einen Dienst. Weise sie Hosts oder Ordnern zu – im SSH-Tab stehen die Befehle dann im Befehlsmenü (Knopf in der Kopfleiste) zur Auswahl.'),
         h('div', {class: 'btns'}, h('button', {class: 'big suggested', onclick: () => newGroup()}, 'Neue Gruppe'),
-          h('button', {class: 'big', onclick: e => popupMenu(e.currentTarget, CMD_TEMPLATES.map(t => ({label: t.name, action: () => newGroup(t)})))}, 'Aus Vorlage …'))));
+          h('button', {class: 'big', onclick: e => tplMenu(e.currentTarget)}, 'Aus Vorlage …'))));
       return;
     }
-    const name = h('input', {value: g.name, placeholder: 'Name der Gruppe', oninput: () => { g.name = name.value; renderList(); }});
+    const name = h('input', {value: g.name, placeholder: 'Name der Gruppe', oninput: () => { g.name = name.value; renderList(); commit(); }});
     const del = h('button', {class: 'icon', title: 'Gruppe löschen', onclick: async () => {
-      if (!await confirmBox(`Gruppe „${g.name || 'Ohne Namen'}“ löschen?`, 'Die Befehle und die Zuweisungen zu Hosts werden entfernt (erst beim Speichern).', 'Löschen', true)) return;
-      work.splice(work.indexOf(g), 1); delete assigned[g.id]; cur = work[0] && work[0].id; render();
+      if (!await confirmBox(`Gruppe „${g.name || 'Ohne Namen'}“ löschen?`, 'Die Befehle und die Zuweisungen zu Hosts und Ordnern werden entfernt.', 'Löschen', true)) return;
+      work.splice(work.indexOf(g), 1); delete assigned[g.id]; cur = work[0] && work[0].id; render(); commit();
     }}, ico('trash'));
     const cmds = h('div', {class: 'rows'});
+    const addCmd = () => {
+      g.commands.push({id: uid(), name: '', cmd: ''}); renderCmds(); renderList();
+      setTimeout(() => { const ins = cmds.querySelectorAll('.cmd-row input:not([type])'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].scrollIntoView({block: 'nearest'}); } }, 20);
+    };
     const renderCmds = () => {
       clear(cmds);
       g.commands.forEach((c, i) => {
-        const nm = h('input', {value: c.name || '', placeholder: 'Bezeichnung, z. B. „System aktualisieren“', oninput: () => { c.name = nm.value; }});
-        const cmd = h('textarea', {class: 'mono', rows: Math.min(6, Math.max(1, (c.cmd || '').split('\n').length, Math.ceil((c.cmd || '').length / 75))), placeholder: 'Befehl, z. B. sudo apt update && sudo apt upgrade -y', spellcheck: false,
-          oninput: () => { c.cmd = cmd.value; }});
+        const nm = h('input', {value: c.name || '', placeholder: `Befehl ${i + 1}: Bezeichnung, z. B. „Dienste neu starten“`, oninput: () => { c.name = nm.value; commit(); }});
+        const cmd = h('textarea', {class: 'mono', rows: Math.min(6, Math.max(1, (c.cmd || '').split('\n').length, Math.ceil((c.cmd || '').length / 75))), placeholder: 'Befehl, z. B. sudo systemctl restart nginx', spellcheck: false,
+          oninput: () => { c.cmd = cmd.value; renderList(); commit(); }});
         cmd.value = c.cmd || '';
-        const upd = h('input', {type: 'radio', name: 'cmd-up-' + g.id, checked: g.update === c.id, onchange: () => { g.update = c.id; renderList(); }});
-        const conf = h('input', {type: 'checkbox', checked: !!c.confirm, onchange: () => { c.confirm = conf.checked || undefined; }});
+        const upd = h('input', {type: 'radio', name: 'cmd-up-' + g.id, checked: g.update === c.id, onchange: () => { g.update = c.id; commit(); }});
+        const conf = h('input', {type: 'checkbox', checked: !!c.confirm, onchange: () => { if (conf.checked) c.confirm = true; else delete c.confirm; commit(); }});
         const move = (dir, icon, title) => h('button', {class: 'icon', title, disabled: !g.commands[i + dir], onclick: () => {
-          [g.commands[i], g.commands[i + dir]] = [g.commands[i + dir], g.commands[i]]; renderCmds(); }}, ico(icon));
+          [g.commands[i], g.commands[i + dir]] = [g.commands[i + dir], g.commands[i]]; renderCmds(); commit(); }}, ico(icon));
         cmds.append(h('div', {class: 'row stack cmd-row'},
           h('div', {class: 'cmd-head'}, nm, move(-1, 'up', 'Nach oben'), move(1, 'down', 'Nach unten'),
             h('button', {class: 'icon', title: 'Befehl entfernen', onclick: () => {
-              g.commands.splice(i, 1); if (g.update === c.id) delete g.update; renderCmds(); renderList(); }}, ico('trash'))),
+              g.commands.splice(i, 1); if (g.update === c.id) delete g.update; renderCmds(); renderList(); commit(); }}, ico('trash'))),
           cmd,
           h('div', {class: 'cmd-opts'},
-            h('label', {class: 'check'}, upd, 'Update-Befehl (Knopf „System aktualisieren“)'),
+            h('label', {class: 'check'}, upd, 'Update-Befehl (für „System aktualisieren“)'),
             h('label', {class: 'check'}, conf, 'Vor dem Ausführen nachfragen'))));
       });
-      cmds.append(h('div', {class: 'row clickable', onclick: () => { g.commands.push({id: uid(), name: '', cmd: ''}); renderCmds(); renderList();
-        setTimeout(() => { const ins = cmds.querySelectorAll('.cmd-row input:not([type])'); if (ins.length) ins[ins.length - 1].focus(); }, 20); }},
-        ico('plus'), h('div', {class: 'label'}, h('div', {class: 't'}, 'Befehl hinzufügen'))));
+      cmds.append(h('div', {class: 'row clickable', onclick: addCmd},
+        ico('plus'), h('div', {class: 'label'}, h('div', {class: 't'}, 'Weiteren Befehl hinzufügen'))));
     };
     renderCmds();
-    const noUpd = h('input', {type: 'radio', name: 'cmd-up-' + g.id, checked: !g.update, onchange: () => { delete g.update; renderList(); }});
+    const noUpd = h('input', {type: 'radio', name: 'cmd-up-' + g.id, checked: !g.update, onchange: () => { delete g.update; commit(); }});
 
     // Ordner und Hosts zuweisen; ein Ordner gibt die Gruppe an alle Verbindungen darin weiter
     const match = x => { const q = filter.value.trim().toLowerCase(); return !q || `${x.node.name} ${x.node.host || ''} ${x.path}`.toLowerCase().includes(q); };
@@ -288,7 +319,7 @@ function openCommandGroups(focusId = null) {
       for (const x of shown) {
         const via = viaFolder(g.id, x), own = assigned[g.id].has(x.node);
         const cb = h('input', {type: 'checkbox', checked: own || !!via, disabled: !!via && !own, onchange: () => {
-          cb.checked ? assigned[g.id].add(x.node) : assigned[g.id].delete(x.node); renderHosts(); renderList(); }});
+          cb.checked ? assigned[g.id].add(x.node) : assigned[g.id].delete(x.node); renderHosts(); renderList(); commit(); }});
         const info = via ? `über Ordner „${via.name}“` : x.folder ? `Ordner · ${hosts.filter(y => !y.folder && y.anc.includes(x.node)).length} Verbindungen`
           : x.node.type === 'shell' ? 'lokale Shell' : x.node.host;
         hostRows.append(h('label', {class: 'check' + (x.folder ? ' folder' : ''), style: {paddingLeft: (filter.value.trim() ? 0 : x.depth * 18) + 'px'}},
@@ -298,42 +329,19 @@ function openCommandGroups(focusId = null) {
     renderHosts();
     const allBtn = (on, label) => h('button', {onclick: () => {
       for (const x of hosts) if (match(x)) on ? assigned[g.id].add(x.node) : assigned[g.id].delete(x.node);
-      renderHosts(); renderList(); }}, label);
+      renderHosts(); renderList(); commit(); }}, label);
 
     pane.append(
       group(null, null, row('Name', null, name, del)),
-      h('div', {class: 'group'}, h('h3', {}, 'Befehle'),
-        h('p', {class: 'desc'}, 'Werden im Terminal so eingegeben, als hätte man sie getippt (sudo fragt dort nach dem Passwort). Mehrere Zeilen werden nacheinander ausgeführt.'),
-        cmds, h('div', {class: 'cmd-opts', style: {marginTop: '6px'}}, h('label', {class: 'check'}, noUpd, 'Kein Update-Befehl – der Knopf erkennt die Paketverwaltung selbst'))),
+      h('div', {class: 'group'},
+        h('div', {class: 'cmd-ghead'}, h('h3', {}, 'Befehle'), h('button', {onclick: addCmd}, ico('plus'), ' Befehl hinzufügen')),
+        h('p', {class: 'desc'}, 'Beliebig viele je Gruppe. Sie werden im Terminal so eingegeben, als hätte man sie getippt (sudo fragt dort nach dem Passwort); mehrere Zeilen laufen nacheinander. Ein Befehl kann der Update-Befehl für „System aktualisieren“ sein.'),
+        cmds, h('div', {class: 'cmd-opts', style: {marginTop: '6px'}}, h('label', {class: 'check'}, noUpd, 'Kein Update-Befehl – „System aktualisieren“ erkennt die Paketverwaltung selbst'))),
       h('div', {class: 'group'}, h('h3', {}, 'Ordner und Hosts'),
         h('p', {class: 'desc'}, 'Wem diese Gruppe zugewiesen ist. Ein Ordner gibt sie an alle Verbindungen darin weiter, auch in Unterordnern und an später hinzugefügte. Auch im Dialog von Verbindung bzw. Ordner unter „Befehle“ einstellbar.'),
         h('div', {class: 'rows'}, h('div', {class: 'row'}, filter, allBtn(true, 'Alle'), allBtn(false, 'Keine')), h('div', {class: 'row stack'}, hostRows))));
   }
   function render() { renderList(); renderPane(); }
   render();
-
-  return new Promise(res => openModal({title: 'Befehlsgruppen', cls: 'wide', body: root, onClose: r => res(!!r),
-    buttons: [{label: 'Abbrechen', value: false}, {label: 'Speichern', kind: 'suggested', action: async () => {
-      // leere Befehle verwerfen, Namen ergänzen
-      for (const g of work) {
-        g.name = (g.name || '').trim() || 'Ohne Namen';
-        g.commands = (g.commands || []).filter(c => (c.cmd || '').trim()).map(c => Object.assign(c, {name: (c.name || '').trim() || c.cmd.trim().split('\n')[0]}));
-        if (g.update && !g.commands.some(c => c.id === g.update)) delete g.update;
-      }
-      S.data.cmdGroups = work;
-      if (!work.length) delete S.data.cmdGroups;
-      // Reihenfolge wie in der Verwaltung; Zuweisungen gelöschter Gruppen fallen überall weg.
-      // Eine eigene Zuweisung, die schon über einen Ordner gilt, ist doppelt und entfällt.
-      const listed = new Map(hosts.map(x => [x.node, x]));
-      walk(S.data, n => {
-        const x = listed.get(n);
-        if (!n.cmdGroups && !x) return;
-        const v = x ? work.filter(g => assigned[g.id].has(n) && !viaFolder(g.id, x)).map(g => g.id)
-          : n.cmdGroups.filter(id => work.some(g => g.id === id));
-        if (v.length) n.cmdGroups = v; else delete n.cmdGroups;
-      });
-      await saveData();
-      Commands.refreshButtons();
-      return true;
-    }}]}));
+  return root;
 }

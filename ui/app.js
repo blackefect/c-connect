@@ -441,7 +441,6 @@ const App = {
     popupMenu($('#menu-btn'), [
       {label: 'Einstellungen', key: 'Strg+,', action: () => openPreferences()},
       {label: 'Passworttresor', key: 'Strg+Umschalt+P', action: () => openVaultManager()},
-      {label: 'Befehlsgruppen', action: () => openCommandGroups()},
       {label: 'Synchronisation', action: () => openPreferences('sync')},
       '-',
       {label: 'Tastenkürzel', action: shortcutsDialog},
@@ -563,10 +562,8 @@ async function init() {
   $('#menu-btn').onclick = () => App.menu();
   $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
   $('#vault-btn').onclick = () => openVaultManager();
-  $('#update-btn').append(ico('sysupdate'));
-  $('#update-btn').onclick = () => Commands.update();
-  $('#cmdmenu-btn').append(ico('chevdown'));
-  $('#cmdmenu-btn').onclick = () => Commands.menu($('#cmdmenu-btn'));
+  $('#cmd-btn').append(ico('cmds'));
+  $('#cmd-btn').onclick = () => Commands.menu($('#cmd-btn'));
   $('#files-btn').append(ico('files'));
   $('#files-btn').onclick = () => App.toggleFiles();
   $('#webfill-btn').append(ico('key'));

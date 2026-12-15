@@ -149,7 +149,7 @@ const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
   archive: '<rect x="3.5" y="4.5" width="17" height="4" rx=".5"/><path d="M5 8.5v11h14v-11M10 12h4"/>',
   bolt: '<path d="M13.5 3.5L5.5 13.5h6l-1 7 8-10h-6z"/>',
   down: '<path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/>',
-  chevdown: '<path d="M7.5 10l4.5 4.5 4.5-4.5"/>',
+  cmds: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7 9.5l2.5 2.5L7 14.5M11.5 14.5h5"/>',
   sysupdate: '<path d="M19 12a7 7 0 1 1-2-4.9M19 4.5v4h-4"/><path d="M12 15.5v-6.5M9.5 11.5L12 9l2.5 2.5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
 };
