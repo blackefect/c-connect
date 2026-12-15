@@ -54,9 +54,7 @@ label() {
     *.pkg.tar.zst)  echo "Arch / Manjaro (.pkg.tar.zst)" ;;
     *.flatpak)      echo "Flatpak" ;;
     *.AppImage)     echo "AppImage (alle Linux)" ;;
-    *_universal.dmg) echo "macOS (Apple Silicon + Intel, .dmg)" ;;
     *_aarch64.dmg)  echo "macOS Apple Silicon (.dmg)" ;;
-    *_x86_64.dmg)   echo "macOS Intel (.dmg)" ;;
     *)              basename "$1" ;;
   esac
 }

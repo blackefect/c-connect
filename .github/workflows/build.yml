@@ -31,14 +31,14 @@ env:
 
 jobs:
   macos:
-    name: macOS (universal)
+    name: macOS (Apple Silicon)
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -70,7 +70,7 @@ jobs:
           echo "VM_MAC_SIGN_ID=$(openssl x509 -in "$D/codesign.crt" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)" >> "$GITHUB_ENV"
           echo "Signiere mit „$CN“"
       - name: Bauen
-        run: CI=true packaging/build-macos.sh universal
+        run: CI=true packaging/build-macos.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos

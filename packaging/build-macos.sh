@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baut die macOS-Version auf einem Mac nach dist/:
-#   C-Connect_<Version>_universal.dmg  – eine App für Apple Silicon und Intel
-# Aufruf: packaging/build-macos.sh [universal|aarch64|x86_64] [--upload]   (Standard: universal)
+#   C-Connect_<Version>_aarch64.dmg  – nur Apple Silicon (arm64); Intel-Macs werden nicht mehr unterstützt
+# Aufruf: packaging/build-macos.sh [--upload]
 #   --upload: die fertige .dmg danach per packaging/upload-release.sh an das GitLab-Release
 #             v<Version> hängen (Token: GITLAB_TOKEN oder ~/.config/gitlab-token; das Release
 #             muss existieren, sonst zusätzlich --notes <datei> angeben, dann wird es angelegt)
@@ -31,13 +31,13 @@ command -v cargo >/dev/null || { echo "Rust fehlt: https://rustup.rs" >&2; exit 
 cargo tauri --version >/dev/null 2>&1 || { echo "Tauri-CLI fehlt: cargo install tauri-cli --version \"^2\" --locked" >&2; exit 1; }
 
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-ARCH=universal; UPLOAD=0; NOTES=""
+ARCH=aarch64; UPLOAD=0; NOTES=""
 while (($#)); do
   case "$1" in
     --upload) UPLOAD=1 ;;
     --notes) UPLOAD=1; NOTES="${2:?--notes braucht eine Datei}"; shift ;;
-    -*) echo "Unbekannte Option: $1 (--upload, --notes <datei>)" >&2; exit 1 ;;
-    *) ARCH="$1" ;;
+    aarch64) ;;   # früher wählbar; es gibt nur noch Apple Silicon
+    *) echo "Unbekannte Option: $1 (--upload, --notes <datei>)" >&2; exit 1 ;;
   esac
   shift
 done
@@ -47,24 +47,13 @@ if ((UPLOAD)); then
     echo "Kein GitLab-Token: GITLAB_TOKEN setzen oder in ~/.config/gitlab-token ablegen (chmod 600)." >&2; exit 1; }
   [[ -z "$NOTES" || -f "$NOTES" ]] || { echo "Notizdatei fehlt: $NOTES" >&2; exit 1; }
 fi
-case "$ARCH" in
-  universal) ARCHS="aarch64 x86_64"; TARGET=universal-apple-darwin ;;
-  aarch64|x86_64) ARCHS="$ARCH"; TARGET=$ARCH-apple-darwin ;;
-  *) echo "Unbekannte Architektur: $ARCH (universal, aarch64 oder x86_64)" >&2; exit 1 ;;
-esac
-for a in $ARCHS; do rustup target add "$a-apple-darwin" >/dev/null; done
+TARGET=aarch64-apple-darwin
+rustup target add "$TARGET" >/dev/null
 
-# RDP/VNC-Modul je Architektur bauen. Tauri erwartet es als binaries/vm-remote-<Ziel> –
-# beim Universal-Build sowohl je Architektur (für build.rs) als auch zusammengefügt.
+# RDP/VNC-Modul bauen. Tauri erwartet es als binaries/vm-remote-<Ziel>.
 mkdir -p binaries
-for a in $ARCHS; do
-  (cd remote && cargo build --release --locked --target "$a-apple-darwin")
-  cp "remote/target/$a-apple-darwin/release/vm-remote" "binaries/vm-remote-$a-apple-darwin"
-done
-if [[ "$ARCH" == universal ]]; then
-  lipo -create -output binaries/vm-remote-universal-apple-darwin \
-    binaries/vm-remote-aarch64-apple-darwin binaries/vm-remote-x86_64-apple-darwin
-fi
+(cd remote && cargo build --release --locked --target "$TARGET")
+cp "remote/target/$TARGET/release/vm-remote" "binaries/vm-remote-$TARGET"
 
 SIGN_ID="${VM_MAC_SIGN_ID:-}"
 SIGN_DIR="${VM_SIGN_DIR:-$HOME/.config/verbindungsmanager-signing}"
@@ -90,9 +79,12 @@ DMG=$(ls "target/$TARGET/release/bundle/dmg/"*.dmg | head -1)
 OUT="$DIST/C-Connect_${VER}_${ARCH}.dmg"
 cp -v "$DMG" "$OUT"
 
-# Kurzprüfung: Architekturen, Signatur, Modul im Bundle
+# Kurzprüfung: nur arm64, Signatur, Modul im Bundle
 echo "--- Prüfung"
-for f in "$APP/Contents/MacOS/"*; do printf '%s: ' "$(basename "$f")"; lipo -archs "$f"; done
+for f in "$APP/Contents/MacOS/"*; do
+  A=$(lipo -archs "$f"); printf '%s: %s\n' "$(basename "$f")" "$A"
+  [[ "$A" == arm64 ]] || { echo "FEHLER: $(basename "$f") ist nicht reines arm64" >&2; exit 1; }
+done
 AUTH=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)
 codesign --verify --deep --strict "$APP" && echo "Signatur: in Ordnung (${AUTH:-ad-hoc})"
 [[ -x "$APP/Contents/MacOS/vm-remote" ]] || { echo "FEHLER: vm-remote fehlt im Bundle" >&2; exit 1; }

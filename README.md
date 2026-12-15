@@ -283,13 +283,13 @@ Für RDP/VNC im Tab zusätzlich das Hilfsprogramm bauen: `cd remote && cargo bui
 
 Installationspakete: `packaging/build-linux.sh` (deb, rpm, AppImage, Arch, Flatpak),
 `packaging/build-windows.sh` (NSIS-Installer, unter Linux per Docker gebaut) und
-`packaging/build-macos.sh` (universelle `.dmg` für Apple Silicon und Intel, nur auf einem Mac,
+`packaging/build-macos.sh` (`.dmg` nur für Apple Silicon, nur auf einem Mac,
 siehe *Signatur unter macOS*). Alle bauen `vm-remote` mit und legen es ins Paket.
 
 Hochladen ins GitLab-Release: `packaging/upload-release.sh <Version> [Dateien]` – ohne
 Dateiangabe alle Pakete dieser Version aus `dist/`. Token in `GITLAB_TOKEN` oder
 `~/.config/gitlab-token`. Auf dem Mac geht Bauen und Hochladen in einem Schritt:
-`CI=true packaging/build-macos.sh universal --upload` (siehe *macOS: bauen und hochladen*).
+`CI=true packaging/build-macos.sh --upload` (siehe *macOS: bauen und hochladen*).
 
 ### macOS: bauen und hochladen
 
@@ -310,11 +310,11 @@ sonst `--notes notizen.md` angeben, dann legt das Skript das Release an):
 
 ```sh
 git pull && git checkout v<Version>
-CI=true packaging/build-macos.sh universal --upload
+CI=true packaging/build-macos.sh --upload
 ```
 
 Das Skript prüft vor dem Bauen, ob ein Token da ist, baut die universelle `.dmg`, prüft
-Architekturen und Signatur und hängt `dist/C-Connect_<Version>_universal.dmg` an das Release
+Architekturen und Signatur und hängt `dist/C-Connect_<Version>_aarch64.dmg` an das Release
 (ein gleichnamiger Link wird ersetzt).
 
 ### Signatur unter Windows

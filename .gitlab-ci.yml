@@ -92,7 +92,7 @@ windows:
     expire_in: 1 week
     paths: [dist/]
 
-# ---------- macOS: universelle .dmg (Apple Silicon + Intel) ----------
+# ---------- macOS: .dmg nur für Apple Silicon ----------
 macos:
   stage: build
   tags: [macos]
@@ -102,7 +102,7 @@ macos:
   script:
     - export PATH="$HOME/.cargo/bin:$PATH"
     - command -v cargo-tauri || cargo install tauri-cli --version "^2" --locked
-    - packaging/build-macos.sh universal
+    - packaging/build-macos.sh
   artifacts:
     expire_in: 1 week
     paths: [dist/*.dmg]

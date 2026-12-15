@@ -50,7 +50,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Builds auf GitHub (`.github/workflows/build.yml`)
 - Jeder Push auf `main`/`sync-und-tresor` (außer reinen .md-Änderungen) und „Run workflow“ von Hand bauen alle
-  Pakete auf den GitHub-Runnern: macOS universal (`build-macos.sh`, Runner macos-latest), Linux deb/rpm/AppImage
+  Pakete auf den GitHub-Runnern: macOS Apple Silicon (`build-macos.sh`, Runner macos-latest), Linux deb/rpm/AppImage
   (`build-linux.sh`, Ubuntu 22.04), Arch (Container, verpackt das Linux-Programm), Flatpak (Container
   gnome-49), Windows (`packaging/windows/ci-build.ps1`, nativ). Ergebnisse als Artefakte am Lauf.
 - Tag `v<Version>` pushen → zusätzlich GitHub-Release mit allen Paketen; Text aus
@@ -67,7 +67,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 |---|---|---|
 | Linux (auf dem Linux-Rechner) | `packaging/build-linux.sh` | deb, rpm, AppImage, Arch, Flatpak |
 | Windows (unter Linux per Docker) | `packaging/build-windows.sh` | signierter NSIS-Installer + `.cer` |
-| macOS (nur auf einem Mac) | `packaging/build-macos.sh [universal\|aarch64\|x86_64] [--upload]` | `C-Connect_<Ver>_universal.dmg` |
+| macOS (nur auf einem Mac) | `packaging/build-macos.sh [--upload]` | `C-Connect_<Ver>_aarch64.dmg` |
 
 Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptprogramm findet
 `vm-remote` im Debug-Build unter `remote/target/`).
@@ -122,12 +122,12 @@ macOS-Zweige im Code: Ampelknöpfe per `TitleBarStyle::Overlay`, Schlüsselbund 
 `apple-native-keyring-store`, RDP extern über Microsoft Remote Desktop bzw. FreeRDP.
 
 Stand 2026-12-07 (Mac mit Apple Silicon, Rust 1.100.1, tauri-cli 2.13.0), ab Version 2.5.3 mit macOS-Paket,
-ab 2.6.0 als `C-Connect_<Ver>_universal.dmg` (~16 MB) vom Mac aus direkt hochgeladen:
+ab 2.6.0 als `C-Connect_<Ver>_aarch64.dmg` (~16 MB) vom Mac aus direkt hochgeladen:
 - Schritte 1–3 erledigt: `cargo build` ohne Fehler und Warnungen, `cargo test` grün, `remote/`
   baut; **keine macOS-spezifischen Code-Änderungen nötig**.
-- `CI=true packaging/build-macos.sh universal` erzeugt `dist/C-Connect_<Ver>_universal.dmg`
-  (~16 MB); beide Programme x86_64+arm64, `vm-remote` in `Contents/MacOS`, Ad-hoc-Signatur gültig.
-  `rustup target add x86_64-apple-darwin` erledigt das Skript selbst.
+- `CI=true packaging/build-macos.sh` erzeugt `dist/C-Connect_<Ver>_aarch64.dmg`
+  (~16 MB); beide Programme arm64, `vm-remote` in `Contents/MacOS`, Ad-hoc-Signatur gültig.
+  Seit Dezember 2026 nur noch Apple Silicon (arm64); Intel-Macs werden nicht mehr gebaut.
 - App startet aus dem Bundle; `~/Library/Application Support/…` wird erst beim ersten Speichern
   angelegt. Funktionsprüfung (Schritt 4) steht noch aus.
 - Auf dem Mac ist keine Git-Identität eingerichtet; Commits bisher mit
@@ -152,14 +152,14 @@ ab 2.6.0 als `C-Connect_<Ver>_universal.dmg` (~16 MB) vom Mac aus direkt hochgel
   Die .dmg liegt dann schon in `dist/`, nicht neu bauen. Auf Wunsch kann der Mac das Release anlegen:
   Notizen im Stil des Vorgängers (Beschreibung per API holen), Schlusszeile „Die Linux- und
   Windows-Pakete folgen in Kürze.“, dann `packaging/upload-release.sh --notes <datei> <Version>
-  dist/C-Connect_<Version>_universal.dmg`. Der Linux-Rechner lädt danach mit
+  dist/C-Connect_<Version>_aarch64.dmg`. Der Linux-Rechner lädt danach mit
   `upload-release.sh <Version>` ohne `--notes` hoch, und die Schlusszeile wird entfernt.
 - **Falle:** Vor dem Bauen unbedingt `git fetch --tags origin && git checkout v<Version>`. Beim
   ersten Versuch für 2.6.0 lief auf dem Mac noch der alte Stand: Das alte `build-macos.sh` kannte
   `--upload` nicht, überging die Option stillschweigend, baute die alte Version und lud nichts
-  hoch – ohne Fehlermeldung. Nach dem Hochladen prüfen: Am Release muss der Link „macOS (Apple
-  Silicon + Intel, .dmg)“ hängen (`GET /projects/1/releases/v<Version>/assets/links`), der
-  Download-Link `…/releases/v<Version>/downloads/C-Connect_<Ver>_universal.dmg` muss 200 liefern.
+  hoch – ohne Fehlermeldung. Nach dem Hochladen prüfen: Am Release muss der Link „macOS Apple
+  Silicon (.dmg)“ hängen (`GET /projects/1/releases/v<Version>/assets/links`), der
+  Download-Link `…/releases/v<Version>/downloads/C-Connect_<Ver>_aarch64.dmg` muss 200 liefern.
 
 Ablauf auf dem Mac:
 1. Voraussetzungen: `xcode-select --install`, Rust über rustup,
@@ -173,8 +173,8 @@ Ablauf auf dem Mac:
    bzw. dem macOS-Cache-Verzeichnis, Konfiguration unter `~/Library/Application Support/`
    (über `dirs`) – tatsächliche Pfade prüfen und im README nachtragen.
 5. Hochladen: `git fetch --tags origin && git checkout v<Version>`, dann
-   `CI=true packaging/build-macos.sh universal --upload` (baut und hängt die .dmg an das Release;
-   oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_universal.dmg`).
+   `CI=true packaging/build-macos.sh --upload` (baut und hängt die .dmg an das Release;
+   oder einzeln `packaging/upload-release.sh <Version> dist/C-Connect_<Version>_aarch64.dmg`).
    Danach `git checkout sync-und-tresor`. Steht in der Release-Beschreibung noch
    „macOS-Pakete … nicht enthalten“, anpassen (GitLab-API `PUT /projects/1/releases/v<Version>`,
    Feld `description`) und eine Installationszeile für macOS ergänzen.
