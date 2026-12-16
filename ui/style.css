@@ -1037,9 +1037,10 @@ body.mac:not(.side-hidden):not(.autohide) #wc-left { display: none; }
 :root.look-linux .switch span::after { width: 20px; height: 20px; left: 3px; top: 3px; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
 :root.look-linux .switch input:checked + span::after { transform: translateX(20px); }
 
-/* Kopfleiste: flach in der Farbe der Kopfleiste, Titel und Untertitel mittig, Abstände 6 px */
+/* Kopfleiste: flach in der Farbe der Kopfleiste, Titel links direkt neben dem Seitenleisten-Knopf (wie unter macOS;
+   mittig wirkte er neben der breiten rechten Knopfgruppe versetzt), Abstände 6 px */
 :root.look-linux #header { background: var(--head); border-bottom: 0; gap: 6px; padding: 0 6px; }
-:root.look-linux #title-box { text-align: center; padding: 0 6px; }
+:root.look-linux #title-box { padding: 0 4px; }
 :root.look-linux #title { font-size: 14px; font-weight: 700; }
 :root.look-linux #subtitle { font-size: 12px; }
 :root.look-linux #header .tool-group { gap: 4px; align-items: center; flex: none; }

@@ -12,8 +12,8 @@ Unter **macOS** wie aktuelle Mac-Programme: Die Seitenleiste schwebt als abgerun
 Fenster (die Ampel sitzt in ihr), die Werkzeugleiste hat keine eigene Fläche, ihre Knöpfe stehen in
 Kapseln (Plugins, Werkzeuge, Suchfeld) mit einfarbigen Symbolen, die Tabs bilden eine Segmentleiste.
 
-Unter **Linux** wie ein aktuelles GNOME-Programm (libadwaita): flache Kopfleiste mit Titel in der
-Mitte, rahmenlose einfarbige Symbolknöpfe, Suchfeld und Auswahllisten wie unter GNOME, Seitenleiste
+Unter **Linux** wie ein aktuelles GNOME-Programm (libadwaita): flache Kopfleiste mit dem Titel links
+neben dem Seitenleisten-Knopf, rahmenlose einfarbige Symbolknöpfe, Suchfeld und Auswahllisten wie unter GNOME, Seitenleiste
 und Menüs mit grauer statt blauer Auswahl, Tableiste wie in GNOME-Programmen (Schließen rechts),
 Einstellungen als Karten, Rückfragen mit großen Knöpfen nebeneinander, Schrift Adwaita Sans bzw.
 Cantarell. Mit einem eigenen Theme kommen die Farben aus dem Theme, die Formen bleiben.

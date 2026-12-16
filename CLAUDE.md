@@ -301,9 +301,10 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   Segmentleiste. Der Ampel-Platzhalter `#wc-left` nur bei ausgeblendeter Seitenleiste.
 - Linux soll wie ein aktuelles GNOME-Programm aussehen (seit 2.12, Block „Linux: wie ein aktuelles
   GNOME-Programm“ am Ende von style.css, nur `:root.look-linux`): Adwaita-Farben (nur Theme „System“),
-  Kopfleiste 47 px flach mit Titel in der Mitte, Symbolknöpfe 34 px/Radius 6, Suchfeld wie GtkSearchEntry,
-  neutrale Auswahl (`--sel`) in Baum, Menüs, Suche, Listen; Tableiste wie AdwTabBar, Karten, Dialoge wie
-  AdwDialog/AdwAlertDialog, `select` mit eigenem Pfeil. Grundelemente (`button`, `input` …) über
+  Kopfleiste 47 px flach, Titel links neben dem Seitenleisten-Knopf (Wunsch des Nutzers: nicht mittig,
+  wirkte neben der breiten rechten Knopfgruppe versetzt), Symbolknöpfe 34 px/Radius 6, Suchfeld wie
+  GtkSearchEntry, neutrale Auswahl (`--sel`) in Baum, Menüs, Suche, Listen; Tableiste wie AdwTabBar,
+  Karten, Dialoge wie AdwDialog/AdwAlertDialog, `select` mit eigenem Pfeil. Grundelemente (`button`, `input` …) über
   `:where(:root.look-linux)`, damit Regeln einzelner Bausteine gleicher Spezifität weiter gewinnen.
   Unter macOS echte Ampelknöpfe; unter Linux **keine** Ampel, sondern Fensterknöpfe rechts im
   GTK-Stil; unter Windows Fluent-Stil (`:root.look-windows`, Test mit `VM_LOOK=windows`).
