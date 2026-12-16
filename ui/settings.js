@@ -18,17 +18,28 @@ function fullTheme(t) {
 }
 function setSetting(k, v) { S.settings[k] = v; saveSettings(); }
 
+// Seiten der Einstellungen: [id, Titel, Symbol]. Installierte Plugins bringen eigene mit (hinter „Plugins“).
+function prefsPages() {
+  return [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'],
+    ['plugins', 'Plugins', 'puzzle'], ...Plugins.pages(), ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
+}
+
 function openPreferences(page = 'look', editTheme = null, onClose = null) {
-  const pages = [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'], ['cmds', 'Befehle', 'cmds'], ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
   const nav = h('nav');
   const body = h('div', {class: 'page'});
   const root = h('div', {class: 'prefs'}, nav, body);
   let current = page;
   function show(p) {
+    const pages = prefsPages();
+    if (!pages.some(([k]) => k === p)) p = 'plugins';   // Seite eines nicht installierten Plugins
+    const keep = p === current ? body.scrollTop : 0;      // dieselbe Seite neu aufbauen: Position halten
     current = p;
     clear(nav).append(...pages.map(([k, l, i]) => h('button', {class: k === p ? 'active' : '', onclick: () => show(k)}, ico(i), h('span', {}, l))));
     body.classList.toggle('flush', p === 'cmds');   // Befehlsgruppen: eigene Aufteilung (Liste | Bearbeiten) über die volle Breite
-    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, cmds: () => cmdGroupsPage(), data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
+    clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, plugins: () => pluginsPage(to => show(to)),
+      cmds: () => cmdGroupsPage(), ipam: () => ipamSettingsPage(() => show('ipam'), () => m.close()),
+      data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
+    body.scrollTop = keep;
   }
   const m = openModal({title: 'Einstellungen', cls: 'wide', body: root, onClose});
   m.box.querySelector('.mbody').style.padding = '0';
@@ -166,8 +177,8 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
         row('RDP-Darstellung', '„Schnell“ lässt Hintergrundbild, Animationen und Fensterinhalt beim Ziehen weg – deutlich flüssiger. Gilt ab der nächsten Verbindung.',
           selectEl([['fast', 'Schnell'], ['full', 'Vollständig']], S.settings.rdpQuality || 'fast', v => setSetting('rdpQuality', v))),
         row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v)))),
-      group('Mehrfacheingabe', null,
-        row('In mehreren SSH-Tabs gleichzeitig schreiben', 'Startet immer ausgeschaltet · Strg+Umschalt+B', switchEl(Broadcast.enabled, v => Broadcast.setEnabled(v)))));
+      Plugins.on('broadcast') ? group('Mehrfacheingabe', null,
+        row('In mehreren SSH-Tabs gleichzeitig schreiben', 'Startet immer ausgeschaltet · Strg+Umschalt+B', switchEl(Broadcast.enabled, v => Broadcast.setEnabled(v)))) : null);
   }
 
   // ----- Zugangsdaten -----

@@ -5,6 +5,7 @@
 
 mod external;
 mod guac;
+mod ipam;
 mod secrets;
 mod sftp;
 mod shell;
@@ -700,6 +701,49 @@ async fn key_push(state: State<'_, AppState>, tab: String, conn: Value, password
 #[tauri::command]
 fn ssh_algorithms() -> Value { ssh::algorithms() }
 
+// ---------- IPAM (Plugin) ----------
+
+/// Adressen scannen; Treffer, Fortschritt, MAC/Namen und Ende kommen über `events`.
+#[tauri::command]
+async fn ipam_scan(id: String, targets: Vec<String>, ports: Vec<u16>, timeout_ms: u64, ping: bool, resolve: bool,
+                   events: Channel<ipam::ScanEvent>) -> R<()> {
+    ipam::scan(id, targets, ports, timeout_ms, ping, resolve, events).await
+}
+
+#[tauri::command]
+fn ipam_scan_stop(id: String) {
+    ipam::stop(&id);
+}
+
+/// Hostnamen auflösen: {name: [ip, …]}
+#[tauri::command]
+async fn ipam_resolve(names: Vec<String>) -> HashMap<String, Vec<String>> {
+    ipam::resolve(names).await
+}
+
+/// ARP-/Nachbartabelle des Systems: {ip: mac}
+#[tauri::command]
+async fn ipam_neighbors() -> HashMap<String, String> {
+    ipam::arp_table().await.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+/// Textdatei schreiben (CSV-Export des IPAM; Pfad aus dem Speichern-Dialog)
+#[tauri::command]
+fn write_text_file(path: PathBuf, text: String) -> R<()> {
+    std::fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+/// Textdatei lesen (CSV-Import des IPAM), höchstens 20 MB
+#[tauri::command]
+fn read_text_file(path: PathBuf) -> R<String> {
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if meta.len() > 20 * 1024 * 1024 {
+        return Err("Die Datei ist zu groß.".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string())
+}
+
 #[tauri::command]
 async fn agent_list(source: String) -> R<Value> {
     let ids = ssh::agent_identities(&source).await?;
@@ -1072,7 +1116,8 @@ fn main() {
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
-            web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push
+            web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push,
+            ipam_scan, ipam_scan_stop, ipam_resolve, ipam_neighbors, write_text_file, read_text_file
         ])
         .build(tauri::generate_context!())
         .expect("C-Connect konnte nicht starten")

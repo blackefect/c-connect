@@ -106,10 +106,8 @@ const Broadcast = {
   },
   refresh() {
     for (const t of this.tabs) t.termWrap.classList.toggle('broadcast-member', this.enabled && t.bcMember);
-    const b = $('#bc-btn'); b.classList.toggle('on', this.enabled);
-    b.title = this.enabled ? `Mehrfacheingabe AN – ${this.members().length} SSH-Tab(s) empfangen (Strg+Umschalt+B)`
-                           : 'Mehrfacheingabe: in mehreren SSH-Tabs gleichzeitig schreiben (Strg+Umschalt+B)';
-    if (typeof Commands !== 'undefined') Commands.refreshButtons();
+    // Symbol des Plugins „Mehrfacheingabe“ (und „Befehle“, dessen Hinweis davon abhängt)
+    if (typeof Plugins !== 'undefined') Plugins.refreshBar();
   },
   popover(anchor) {
     const sw = switchEl(this.enabled, v => { this.setEnabled(v); });
@@ -975,7 +973,7 @@ class WebTab extends Tab {
       ...creds.map(c => ({label: `${c.folder && credFolderPath(c.folder) ? credFolderPath(c.folder) + ' › ' : ''}${c.name}${c.user ? ' · ' + c.user : ''}${c === auto ? ' (automatisch)' : ''}`, icon: 'key', action: () => this.fill(c)})),
       creds.length ? '-' : null,
       {label: 'Neuen Zugang anlegen …', icon: 'plus', action: async () => { const c = await credentialDialog(null); if (c) this.fill(c); }},
-      {label: 'Passworttresor öffnen', icon: 'lock', action: () => openVaultManager()},
+      Plugins.on('vault') ? {label: 'Passworttresor öffnen', icon: 'lock', action: () => openVaultManager()} : null,
     ]);
   }
   async fill(c, anyHost = false) {

@@ -1,5 +1,5 @@
 'use strict';
-// Passworttresor verwalten (Button in der Kopfleiste) und Synchronisation über eine Sync-Datei
+// Passworttresor verwalten (Plugin „Passwortmanager“, Symbol in der Plugin-Leiste) und Synchronisation über eine Sync-Datei
 
 // ---------- Zugänge (Credentials) ----------
 // Dialog zum Anlegen/Bearbeiten eines Zugangs. Liefert den gespeicherten Zugang oder null.
@@ -469,7 +469,7 @@ async function reloadFromBackend() {
   for (const c of S.data.children || []) if (c.type === 'folder') S.expanded.add(nodeKey(c));
   S.selected = selected && findNode(selected) ? selected : null;
   applyTheme(); App.applyLayout(); App.applyTermPrefs && App.applyTermPrefs();
-  renderTree(); updateOverview(); updateVaultButton();
+  renderTree(); Plugins.apply(); updateVaultButton();
 }
 
 // Änderung aus einem anderen Fenster dieses Programms: still neu laden

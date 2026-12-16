@@ -20,7 +20,8 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 ## Aufbau
 - `src/` – Rust-Kern (Tauri-Befehle in `main.rs`; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
   `secrets.rs` = Schlüsselbund/Tresor, `store.rs` = Konfiguration, `sync.rs`, `external.rs`, `web.rs`,
-  `shell.rs` = lokale Shell über portable-pty, nutzt die SSH-Ereignisse und `ssh_input/_resize/_close`)
+  `shell.rs` = lokale Shell über portable-pty, nutzt die SSH-Ereignisse und `ssh_input/_resize/_close`,
+  `ipam.rs` = Netzscan des Plugins IPAM)
 - `ui/` – Oberfläche in reinem HTML/JS (kein Bundler), wird **in das Programm eingebettet** –
   nach UI-Änderungen neu bauen.
 - `remote/` – Hilfsprogramm `vm-remote` (RDP über IronRDP, VNC), eigener Cargo-Workspace,
@@ -250,6 +251,26 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `afterScreenUpdates`. Animationen per CSS abschalten – sonst bleiben Dialoge bei `opacity: 0`.
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
+
+## Plugins (Plugin-Store) – Eigenheiten
+- Register `PLUGINS` in `ui/plugins.js` (Passwortmanager `vault`, Befehle `commands`, Mehrfacheingabe
+  `broadcast`, Befehlspalette `palette`, IPAM `ipam`); Zustand `S.settings.plugins = {id: bool}`
+  (synchronisiert), fehlt ein Eintrag, gilt `default` – was es vor dem Store gab, ist vorinstalliert.
+  Kein Nachladen von Code (CSP), „Installieren“ schaltet nur frei; Daten bleiben beim Entfernen.
+- Installiert = Symbol in `#pluginbar` (unter `#header`), Kürzel Strg+Umschalt+`code` über
+  `Plugins.shortcut()`, Menüeintrag, Einstellungsseite (`page`, eingereiht über `prefsPages()` in
+  settings.js; `openPreferences(id)` einer nicht installierten Seite zeigt „Plugins“), Aktionen für
+  die Palette (`actions()`). Zustand der Symbole über `look()`; nach Änderungen `Plugins.refreshBar()`
+  (ersetzt die früheren Kopfleisten-Knöpfe `#vault-btn`, `#bc-btn`, `#cmd-btn` – `updateVaultButton()`,
+  `Broadcast.refresh()`, `Commands.refreshButtons()` rufen es auf). `Plugins.apply()` nach Sync bzw.
+  anderem Fenster; ruft für nicht installierte `uninstall()` (muss mehrfach aufrufbar sein).
+- Neue Funktion als Plugin: Eintrag in `PLUGINS`, Einstiegspunkte mit `Plugins.on(id)` absichern.
+- IPAM stammt aus C-Connect Homelab (`src/ipam.rs`, `ui/ipam.js`, Stile `.ipam-*`); `ipamOn()` =
+  `Plugins.on('ipam')`. Daten `S.data.ipam`. Änderungen am Homelab-IPAM ggf. hierher übernehmen.
+- Befehlspalette `ui/palette.js` (Strg+Umschalt+K; nicht Strg+K, das braucht die Shell): Überlagerung
+  mit Klasse `modal-back` (sperrt die globalen Kürzel), unscharfe Suche `cpMatch()`.
+- UI-Prüfung: Kürzel im Test an `document.body` schicken, nicht an `document` (Kürzel-Handler ruft
+  `e.target.closest`).
 
 ## Design-Vorgaben des Nutzers
 - Look wie Royal TSX unter macOS: keine Fenster-Titelleiste, die Kopfleiste zieht das Fenster.

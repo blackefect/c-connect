@@ -13,6 +13,78 @@ Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Un
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
 Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
+## Plugins
+
+Einzelne Funktionen lassen sich unter **Einstellungen › Plugins** (auch Menü › *Plugins verwalten*)
+installieren und wieder entfernen. Installierte Plugins erscheinen als farbiges Symbol in der
+**Plugin-Leiste** unter der Kopfleiste; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
+gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus – seine Daten
+(Zugänge, Befehlsgruppen, IPAM) bleiben erhalten und sind nach erneutem Installieren wieder da.
+
+| Plugin | Symbol | Kürzel | Vorinstalliert |
+|---|---|---|---|
+| Passwortmanager | Passwörter (zeigt den Sperrzustand des eigenen Tresors) | Strg+Umschalt+P | ja |
+| Befehle | Befehle (nur in SSH-Tabs und lokalen Shells aktiv) | – | ja |
+| Mehrfacheingabe | Mehrfacheingabe (hervorgehoben, solange an) | Strg+Umschalt+B | ja |
+| Befehlspalette | Suchen | Strg+Umschalt+K | nein |
+| IPAM | IPAM | Strg+Umschalt+I | nein |
+
+Was es vor dem Plugin-Store schon gab, ist vorinstalliert, damit nach einem Update nichts fehlt.
+Ohne Passwortmanager funktionieren gespeicherte Passwörter weiter, es fehlt nur die Verwaltung.
+Rechtsklick auf ein Symbol: öffnen, Einstellungen, entfernen, Beschriftungen ein/aus; auf die
+freie Leiste: Leiste ausblenden (wieder einblenden unter Einstellungen › Plugins). Die Auswahl
+reist mit der Sync-Datei.
+
+Plugins sind Teil des Programms: Es wird kein Code aus dem Netz geladen, „Installieren“ schaltet
+eine eingebaute Funktion frei.
+
+## Befehlspalette
+
+Plugin **Befehlspalette**, **Strg+Umschalt+K** (macOS: Cmd+Umschalt+K) oder das Symbol *Suchen*:
+ein Suchfeld über offene Tabs, alle Verbindungen (mit Ordnerpfad und Host) und Aktionen – neue
+Verbindung, Schnellverbindung, Einstellungsseiten, Theme wechseln, Seitenleiste, Tab schließen
+und die Aktionen installierter Plugins (z. B. „System aktualisieren“ und die Befehle der Gruppen
+im aktiven SSH-Tab, IPAM öffnen). Die Suche ist unscharf: `w11` findet „win11“, mehrere Wörter
+müssen alle passen (`server web`). Mit `>` am Anfang nur Aktionen, mit `@` nur Verbindungen.
+Pfeiltasten wählen, Enter verbindet bzw. führt aus, Umschalt+Enter bearbeitet eine Verbindung,
+Esc schließt.
+
+## IPAM (Netze, VLANs, IP-Adressen)
+
+Plugin **IPAM** (aus C-Connect Homelab übernommen): das Symbol *IPAM* in der Plugin-Leiste
+(auch Strg+Umschalt+I oder Menü) öffnet den Tab „IPAM“. Unter Einstellungen › IPAM stehen die
+Vorgaben für den Netzscan.
+
+- **Netze** (IPv4 und IPv6) in CIDR-Schreibweise mit Name, Beschreibung, VLAN, Gateway, DNS,
+  Domäne, Standort und DHCP-Bereich. Netze ordnen sich selbst als Baum: Das kleinste
+  umschließende Netz ist das übergeordnete (z. B. 192.168.0.0/16 › 192.168.10.0/24).
+  Netzrechner im Dialog (Maske, Bereich, Broadcast, nutzbare Adressen), **Aufteilen** in gleich
+  große Unternetze, Auslastung als Balken.
+- **Adressen** mit Status (belegt, reserviert, DHCP fest, inaktiv), Hostname, MAC und Beschreibung.
+  Kleine IPv4-Netze (bis /22) zeigen jede Adresse als Liste oder **Karte**, größere Netze und IPv6
+  die Einträge mit zusammengefassten freien Lücken. **Nächste freie** überspringt Gateway und
+  DHCP-Bereich.
+- **VLANs** (ID 1–4094, Name, Beschreibung) mit den zugeordneten Netzen.
+- **Netzscan** (bis 4096 Adressen, z. B. ein /20) ohne Administratorrechte: TCP-Versuche auf
+  übliche Ports (eine Ablehnung zählt auch als „da“), optional zusätzlich `ping`; danach MAC aus der
+  ARP-/Nachbartabelle und Namen per DNS/mDNS. Eingetragene Adressen bekommen „zuletzt gesehen“ und
+  offene Ports; neue erscheinen grün umrandet und lassen sich einzeln oder alle übernehmen (oder
+  automatisch, siehe Einstellungen). Ports, Wartezeit, Ping und Namensauflösung sind einstellbar.
+- **Verbindungen:** Eine Adresse gehört zu den Verbindungen, deren Host die Adresse oder der
+  Hostname ist (Namen werden per DNS aufgelöst) oder die ausdrücklich verknüpft sind. In der Liste
+  ein Klick auf die Verbindung verbindet; per Rechtsklick lassen sich SSH-, RDP-, VNC-, Web- und
+  SFTP-Verbindungen mit vorbelegtem Host anlegen. In der Übersicht einer Verbindung steht der
+  IPAM-Eintrag (Klick: im IPAM zeigen), im Kontextmenü des Baums „Im IPAM zeigen“ bzw. „eintragen“.
+- **Übersicht** mit Kennzahlen und Hinweisen: doppelte IPs und MACs, Adressen ohne Netz,
+  Verbindungen mit IP-Adresse ohne Eintrag (mit Knopf zum Übernehmen bzw. Netz anlegen).
+- **Suche** nach IP, Hostname, MAC, Beschreibung, Netz und VLAN; eine nicht eingetragene IP zeigt
+  ihr Netz und lässt sich gleich eintragen.
+- **CSV** exportieren (alle oder je Netz, Trennzeichen `;`) und importieren (Spalten werden an der
+  Kopfzeile erkannt, deutsch oder englisch; fehlende /24- bzw. /64-Netze auf Wunsch anlegen).
+
+Die IPAM-Daten stehen in `connections.json` unter `ipam` und reisen über Export und Sync-Datei mit –
+auch wenn das Plugin nicht installiert ist (dann bleiben sie unberührt).
+
 ## Tabs ziehen und in eigene Fenster lösen
 
 Tabs lassen sich in der Leiste mit der Maus **umsortieren** (eine Linie zeigt die Einfügestelle).
@@ -40,8 +112,8 @@ Protokoll und letzte Adresse je Protokoll merkt sich der Dialog.
 
 ## System aktualisieren und Befehlsgruppen
 
-Im SSH-Tab (und in der lokalen Shell unter macOS/Linux) öffnet der Knopf **Befehle** oben rechts
-ein Menü: **System aktualisieren** gibt den Update-Befehl im Terminal ein, als hätte man ihn
+Im SSH-Tab (und in der lokalen Shell unter macOS/Linux) öffnet das Symbol **Befehle** in der
+Plugin-Leiste (Plugin „Befehle“, vorinstalliert) ein Menü: **System aktualisieren** gibt den Update-Befehl im Terminal ein, als hätte man ihn
 getippt (`sudo` fragt dort nach dem Passwort). Ohne eigenen Befehl wird die Paketverwaltung
 erkannt (apt, dnf, yum, pacman, zypper, apk, Homebrew). Darunter stehen alle Befehle der Gruppen,
 die dem Host zugewiesen sind.
@@ -178,8 +250,8 @@ links ein schmaler Streifen für den Rand-Auslöser frei, und die Seite rückt n
 
 ## Passworttresor
 
-Der Schlüssel-Button in der Kopfleiste (oder **Strg+Umschalt+P**, Menü › *Passworttresor*)
-öffnet die Tresorverwaltung: alle Verbindungen mit gespeichertem Passwort bzw. SSH-Schlüssel,
+Das Symbol **Passwörter** in der Plugin-Leiste (Plugin „Passwortmanager“, vorinstalliert; auch
+**Strg+Umschalt+P** oder Menü) öffnet die Tresorverwaltung: alle Verbindungen mit gespeichertem Passwort bzw. SSH-Schlüssel,
 Suche, Passwort anzeigen (30 s), kopieren (Zwischenablage wird nach 45 s geleert), ändern,
 hinterlegen und entfernen, dazu Einträge gelöschter Verbindungen aufräumen. Ist der eigene
 Tresor gesperrt, wird zuerst das Masterpasswort abgefragt. Mit dem System-Schlüsselbund

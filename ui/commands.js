@@ -1,6 +1,6 @@
 'use strict';
-// Befehlsgruppen: vorkonfigurierte Befehle für SSH-Tabs.
-// Befehlsmenü in der Kopfleiste: „System aktualisieren“ und alle Befehle der Gruppen, die der
+// Befehlsgruppen (Plugin „Befehle“): vorkonfigurierte Befehle für SSH-Tabs.
+// Befehlsmenü über das Symbol in der Plugin-Leiste: „System aktualisieren“ und alle Befehle der Gruppen, die der
 // Verbindung (oder einem Ordner darüber) zugewiesen sind. Verwaltet in Einstellungen › Befehle.
 //   S.data.cmdGroups = [{id, name, update?: <Befehls-ID>, commands: [{id, name, cmd, confirm?}]}]
 //   an Verbindung oder Ordner: cmdGroups = [Gruppen-IDs]; Verbindungen erben die Gruppen
@@ -129,12 +129,8 @@ const Commands = {
     items.push({label: 'Befehlsgruppen verwalten …', icon: 'gear', action: () => openPreferences('cmds')});
     popupMenu(anchor, items);
   },
-  refreshButtons() {
-    const t = Tabs.active, on = this.available(t);
-    $('#cmd-btn').classList.toggle('hidden', !on);
-    if (on) $('#cmd-btn').title = 'Befehle: System aktualisieren und Befehle der zugewiesenen Gruppen' +
-      (Broadcast.enabled && t.bcMember ? '\nMehrfacheingabe an: in allen angehakten Tabs' : '');
-  },
+  // Symbol in der Plugin-Leiste (aktiv nur in SSH-Tabs, siehe PLUGINS in plugins.js)
+  refreshButtons() { if (typeof Plugins !== 'undefined') Plugins.refreshBar(); },
 };
 
 // Ordner und Verbindungen (SSH, lokale Shell), denen man Gruppen zuweisen kann – in Baumreihenfolge,

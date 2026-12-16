@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "c-connect"
-version = "2.8.2"
+version = "2.9.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -516,6 +516,7 @@ dependencies = [
  "dirs",
  "gtk",
  "keyring",
+ "libc",
  "objc2",
  "portable-pty",
  "rand",

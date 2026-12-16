@@ -71,6 +71,7 @@ const Tree = {
       isF ? null : {label: 'Verbinden', icon: 'play', key: 'Strg+Enter', action: () => App.connect(n)},
       !isF && ['ssh', 'sftp'].includes(n.type) ? {label: 'Dateien öffnen', icon: 'files', action: () => App.openFiles(n)} : null,
       !isF && ['rdp', 'vnc'].includes(n.type) ? {label: 'In eigenem Fenster öffnen', icon: 'next', action: () => App.connect(n, true)} : null,
+      ...ipamTreeItems(n),
       {label: 'Bearbeiten …', icon: 'edit', key: 'F2', action: () => App.edit()},
       isF ? null : {label: 'Duplizieren', icon: 'copy', action: () => App.duplicate()},
       '-',
@@ -140,6 +141,7 @@ const Tabs = {
     $('#subtitle').textContent = tab === this.overview ? '' : tab.subtitle();
     $('#webfill-btn').classList.toggle('hidden', tab.kind !== 'web');
     App.updateFilesBtn();
+    Plugins.refreshBar();
     tab.activate();
   },
   close(tab) {
@@ -183,6 +185,7 @@ const Tabs = {
       : d.kind === 'sftp' ? new SftpTab(conn, d)
       : d.kind === 'web' ? new WebTab(conn, d.url, d.title, d)
       : d.kind === 'guac' ? new GuacTab(conn, d.password)
+      : d.kind === 'ipam' ? new IpamTab(d)
       : null;
     if (t) this.add(t);
   },
@@ -273,6 +276,8 @@ function updateOverview() {
   const login = n.type === 'folder' ? '' : loginSummary(n);
   const page = statusPage({icon: n.type === 'folder' ? svgUrl(n.icon && SVG_ICONS[n.icon] ? n.icon : 'folder', Tree.colorOf(n)) : connIconUrl(n), title: n.name, text: describe(n), buttons: btns});
   if (login) page.querySelector('.btns').before(h('div', {class: 'login-chip' + (OwnPw.has(n) ? ' own' : '')}, ico('key'), h('span', {}, login)));
+  const ip = n.type === 'folder' ? null : ipamChip(n);
+  if (ip) page.querySelector('.btns').before(ip);
   p.append(page);
 }
 
@@ -299,7 +304,8 @@ const App = {
   openExternal(conn, pw) { Tabs.add(new ExtTab(conn, pw)); },
   openFiles(conn) { Tabs.add(new SftpTab(Object.assign({}, conn, {type: 'sftp'}))); },
   connectSelected() { const n = Tree.selectedNode(); if (n) this.connect(n); },
-  newConnection(kind) {
+  // preset: Vorbelegung (z. B. Name und Host aus dem IPAM); onCreated: nach dem Speichern
+  newConnection(kind, preset = null, onCreated = null) {
     const folder = Tree.targetFolder();
     itemDialog(null, kind, folder === S.data ? null : Tree.colorOf(folder), async (result, pw) => {
       folder.children = folder.children || [];
@@ -308,7 +314,8 @@ const App = {
       if (pw && result.type !== 'folder') await withUnlock(() => invoke('secret_set', {id: result.id, label: result.name, value: pw}));
       await saveData();
       S.selected = nodeKey(result); renderTree(); updateOverview();
-    }, folder);
+      if (onCreated) onCreated(result);
+    }, folder, preset);
   },
   edit() {
     const f = S.selected && findNode(S.selected);
@@ -440,8 +447,9 @@ const App = {
   menu() {
     popupMenu($('#menu-btn'), [
       {label: 'Einstellungen', key: 'Strg+,', action: () => openPreferences()},
-      {label: 'Passworttresor', key: 'Strg+Umschalt+P', action: () => openVaultManager()},
+      {label: 'Plugins verwalten …', action: () => openPreferences('plugins')},
       {label: 'Synchronisation', action: () => openPreferences('sync')},
+      ...(Plugins.installed().length ? ['-', {header: 'Plugins'}, ...Plugins.installed().map(p => ({label: p.name, key: p.key, action: () => Plugins.open(p)}))] : []),
       '-',
       {label: 'Tastenkürzel', action: shortcutsDialog},
       {label: 'Über', action: aboutDialog},
@@ -487,7 +495,7 @@ const Win = {
       for (const d of document.querySelectorAll('#resize > div'))
         d.addEventListener('mousedown', e => { if (e.button === 0) { e.preventDefault(); this.w.startResizeDragging(d.dataset.d); } });
     }
-    for (const el of [$('#side-head'), $('#header'), $('#tabbar')]) {
+    for (const el of [$('#side-head'), $('#header'), $('#pluginbar'), $('#tabbar')]) {
       el.addEventListener('mousedown', e => {
         if (e.button !== 0 || e.target.closest('button, input, select, .tab, #wc')) return;
         e.preventDefault();
@@ -517,9 +525,8 @@ document.addEventListener('keydown', e => {
   else if (ctrl && e.shiftKey && e.code === 'KeyR') { e.preventDefault(); App.newConnection('rdp'); }
   else if (ctrl && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); quickConnectDialog(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
-  else if (ctrl && e.shiftKey && e.code === 'KeyP') { e.preventDefault(); openVaultManager(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); App.toggleFiles(); }
-  else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }
+  else if (ctrl && e.shiftKey && !e.altKey && Plugins.shortcut(e)) { /* Kürzel eines installierten Plugins */ }
   else if (ctrl && e.code === 'Comma') { e.preventDefault(); openPreferences(); }
   else if (ctrl && k === 'PageDown') { e.preventDefault(); Tabs.step(1); }
   else if (ctrl && k === 'PageUp') { e.preventDefault(); Tabs.step(-1); }
@@ -552,7 +559,7 @@ async function init() {
   document.documentElement.classList.toggle('rounded', S.rounded);
   Win.init();
   $('#add-btn').append(ico('plus')); $('#btn-connect').append(ico('play')); $('#btn-edit').append(ico('edit'));
-  $('#btn-delete').append(ico('trash')); $('#sidebar-btn').append(ico('sidebar')); $('#bc-btn').append(ico('keyboard'));
+  $('#btn-delete').append(ico('trash')); $('#sidebar-btn').append(ico('sidebar'));
   $('#menu-btn').append(ico('dots'));
   $('#add-btn').onclick = () => App.addMenu();
   $('#btn-connect').onclick = () => App.connectSelected();
@@ -560,10 +567,7 @@ async function init() {
   $('#btn-delete').onclick = () => App.remove();
   $('#sidebar-btn').onclick = () => App.toggleSidebar();
   $('#menu-btn').onclick = () => App.menu();
-  $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
-  $('#vault-btn').onclick = () => openVaultManager();
-  $('#cmd-btn').append(ico('cmds'));
-  $('#cmd-btn').onclick = () => Commands.menu($('#cmd-btn'));
+  $('#pluginbar').addEventListener('contextmenu', e => { if (!e.target.closest('.pl-btn')) { e.preventDefault(); Plugins.barMenu(e.clientX, e.clientY); } });
   $('#files-btn').append(ico('files'));
   $('#files-btn').onclick = () => App.toggleFiles();
   $('#webfill-btn').append(ico('key'));
@@ -606,6 +610,7 @@ async function init() {
   for (const c of S.data.children || []) if (c.type === 'folder') S.expanded.add(nodeKey(c));
   Tabs.init();
   App.applyLayout();
+  Plugins.renderBar();
   renderTree(); updateOverview(); updateVaultButton(); Broadcast.refresh();
   document.addEventListener('themechange', () => { renderTree(); Tabs.renderBar(); updateOverview(); });
   // Fenster mit herausgelöstem Tab: Tab übernehmen

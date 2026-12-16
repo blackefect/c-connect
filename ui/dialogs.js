@@ -162,15 +162,9 @@ async function withUnlock(fn) {
     }
   }
 }
+// Sperrzustand des Tresors: Symbol des Plugins „Passwortmanager“ in der Plugin-Leiste
 function updateVaultButton() {
-  const b = $('#vault-btn');
-  const own = S.vault.backend === 'vault';
-  b.classList.remove('hidden');
-  clear(b).append(ico(!own ? 'key' : S.vault.unlocked ? 'unlock' : 'lock'));
-  const auto = S.vault.autoLock ? ` · sperrt nach ${S.vault.autoLock} Min. ohne Zugriff` : '';
-  b.title = !own ? 'Passworttresor öffnen (Strg+Umschalt+P)'
-    : S.vault.unlocked ? `Passworttresor öffnen – entsperrt${S.vault.count != null ? ` (${S.vault.count} Einträge)` : ''}${auto} (Strg+Umschalt+P)`
-                       : 'Passworttresor öffnen – gesperrt (Strg+Umschalt+P)';
+  if (typeof Plugins !== 'undefined') Plugins.refreshBar();
   document.dispatchEvent(new CustomEvent('vaultchange'));
 }
 listen('vault-changed', e => { S.vault = e.payload; updateVaultButton(); toast('Tresor automatisch gesperrt'); });
@@ -184,12 +178,13 @@ function hostKeyDialog(ev) {
 }
 
 // ---------- Verbindungsdialog ----------
-function itemDialog(node, kind, parentColor, onSave, parentFolder) {
+// preset: Vorbelegung einer neuen Verbindung (z. B. Name und Host aus dem IPAM)
+function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null) {
   const editing = !!node;
   const isFolder = editing ? node.type === 'folder' : kind === 'folder';
   const d = editing ? JSON.parse(JSON.stringify(node)) :
     isFolder ? {type: 'folder', name: '', children: []} :
-    {type: kind, id: uid(), name: '', host: '', port: DEFAULT_PORTS[kind], user: '', keyMode: 'none', key: '', domain: ''};
+    Object.assign({type: kind, id: uid(), name: '', host: '', port: DEFAULT_PORTS[kind], user: '', keyMode: 'none', key: '', domain: ''}, preset || {});
   if (!isFolder && !d.keyMode) d.keyMode = d.key ? 'file' : 'none';
   let icon = d.icon || null, color = d.color || null, hasPw = false, keyInfo = {has: false};
 
@@ -577,7 +572,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     sftpGroup.classList.toggle('hidden', k !== 'ssh');
     algoGroup.classList.toggle('hidden', !['ssh', 'sftp'].includes(k));
     termGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
-    cmdGroup.classList.toggle('hidden', k !== 'ssh' && !shell);
+    cmdGroup.classList.toggle('hidden', (k !== 'ssh' && !shell) || !Plugins.on('commands'));
     user.placeholder = ['ssh', 'sftp'].includes(k) ? 'Leer = beim Verbinden abfragen' : '';
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
@@ -611,7 +606,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder) {
     isFolder ? null : keysGroup,
     isFolder ? null : algoGroup,
     isFolder ? null : sftpGroup,
-    cmdGroup,
+    Plugins.on('commands') ? cmdGroup : null,   // Plugin „Befehle“
     isFolder ? null : termGroup,
     h('div', {class: 'group'}, h('h3', {}, 'Darstellung'), h('div', {class: 'rows'},
       h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Symbol'), iconGrid),
@@ -852,7 +847,7 @@ function shortcutsDialog() {
     ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+C (bei Markierung), Strg+Umschalt+C', 'Im Terminal kopieren'],
     [S.platform === 'windows' ? 'Strg+V, Strg+Umschalt+V' : 'Strg+Umschalt+V, Umschalt+Einfg', 'Im Terminal einfügen'],
     ['Strg+Klick auf Link', 'Link aus dem Terminal im Browser öffnen'], ['Rechtsklick im Terminal', 'Kopieren, Einfügen, Link öffnen'],
-    ['Strg+Umschalt+F', 'Dateibereich (SFTP) im SSH-Tab ein-/ausblenden'], ['Strg+Umschalt+B', 'In mehreren SSH-Tabs gleichzeitig schreiben'], ['Strg+Umschalt+P', 'Passworttresor öffnen'], ['Strg+,', 'Einstellungen'],
+    ['Strg+Umschalt+F', 'Dateibereich (SFTP) im SSH-Tab ein-/ausblenden'], ...Plugins.shortcutRows(), ['Strg+,', 'Einstellungen'],
     ['F9', 'Seitenleiste ein/aus'], ['Strg+Alt+Enter / F11', 'Vollbild für RDP/VNC im Tab'],
     ['Linker Fensterrand', 'Leiste einblenden (bei automatischem Ausblenden)']];
   openModal({title: 'Tastenkürzel', cls: 'mid', body: h('table', {class: 'kbd-table'}, ...rowsK.map(([k, v]) => h('tr', {}, h('td', {}, h('b', {}, k)), h('td', {}, v))))});

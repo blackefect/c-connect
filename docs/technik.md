@@ -16,6 +16,13 @@ Krypto-Bibliotheken festlegt, die sich nicht mit russh im Hauptprogramm vertrage
 Dateiformate sind **kompatibel** mit der bisherigen Version: `connections.json`,
 `settings.json`, eigene Themes, Symbole, Tresor (`tresor.vmvault`) und Export (`.vmexport`).
 
+**Plugins** (`ui/plugins.js`) sind eingebaute Module, die sich ein- und ausschalten lassen; es wird
+kein Code nachgeladen. Welche installiert sind, steht in `settings.json` unter `plugins`
+(`{"ipam": true, …}`; fehlt ein Eintrag, gilt die Vorgabe des Plugins). Ihre Daten liegen
+unabhängig davon in `connections.json` (`cmdGroups`, `ipam`) bzw. im Tresor. Das IPAM stammt aus
+C-Connect Homelab (`src/ipam.rs`, `ui/ipam.js`); der Netzscan nutzt TCP-Verbindungsversuche und
+das `ping` des Systems, braucht also keine Administratorrechte.
+
 **Neuer Name ab 2.6.0:** Programm `c-connect`, App `C-Connect.app`, Pakete `c-connect` bzw.
 `C-Connect_<Version>_…`. Bewusst unverändert bleiben alles, woran gespeicherte Daten hängen:
 Konfigurationsordner (`~/.config/verbindungsmanager`, unter macOS
@@ -38,7 +45,7 @@ Update von Hand deinstallieren bzw. löschen.
   (Linux, macOS). Zugänge trägt die App nur auf der Adresse der Verbindung ein; leitet die Seite
   auf einen anderen Host um, fragt sie vorher nach.
 * **Oberfläche:** strenge Content-Security-Policy (nur eigene Skripte, keine fremden Quellen,
-  kein `eval`); Web-Oberflächen laufen in getrennten Webansichten ohne Zugriff auf die Befehle der App.
+  kein `eval`) – deshalb sind Plugins fest eingebaut statt nachladbar; Web-Oberflächen laufen in getrennten Webansichten ohne Zugriff auf die Befehle der App.
 * **RDP/VNC-Modul:** spricht nur über 127.0.0.1 mit der Oberfläche, mit Einmal-Token je Tab.
 * **Passwörter:** im System-Schlüsselbund oder im eigenen Tresor (mit Masterpasswort
   verschlüsselt, automatische Sperre); in `connections.json` stehen keine Geheimnisse.
