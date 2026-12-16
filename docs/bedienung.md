@@ -12,6 +12,12 @@ Unter **macOS** wie aktuelle Mac-Programme: Die Seitenleiste schwebt als abgerun
 Fenster (die Ampel sitzt in ihr), die Werkzeugleiste hat keine eigene Fläche, ihre Knöpfe stehen in
 Kapseln (Plugins, Werkzeuge, Suchfeld) mit einfarbigen Symbolen, die Tabs bilden eine Segmentleiste.
 
+Unter **Linux** wie ein aktuelles GNOME-Programm (libadwaita): flache Kopfleiste mit Titel in der
+Mitte, rahmenlose einfarbige Symbolknöpfe, Suchfeld und Auswahllisten wie unter GNOME, Seitenleiste
+und Menüs mit grauer statt blauer Auswahl, Tableiste wie in GNOME-Programmen (Schließen rechts),
+Einstellungen als Karten, Rückfragen mit großen Knöpfen nebeneinander, Schrift Adwaita Sans bzw.
+Cantarell. Mit einem eigenen Theme kommen die Farben aus dem Theme, die Formen bleiben.
+
 In der Kopfleiste stehen rechts neben dem Titel die Symbole der Plugins, dann die Werkzeuge des
 aktiven Tabs – **Mehrfacheingabe** (in SSH-Tabs und lokalen Shells), **Dateibereich** (SSH),
 **Anmeldedaten eintragen** (Web) – und das Menü, ganz rechts das **Suchfeld** (Plugin Befehlspalette).
@@ -31,7 +37,7 @@ Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 Einzelne Funktionen lassen sich unter **Einstellungen › Plugins** (auch Menü › *Plugins verwalten*)
 installieren und wieder entfernen. Installierte Plugins erscheinen als farbiges Symbol in der
 **Plugin-Leiste** in der Kopfleiste rechts neben dem Titel (reicht der Platz nicht, ohne Beschriftung;
-unter macOS ohne eigene Wahl nur die Symbole), die Befehlspalette als Suchfeld; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
+unter macOS und Linux ohne eigene Wahl nur die Symbole), die Befehlspalette als Suchfeld; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
 gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus – seine Daten
 (Zugänge, Befehlsgruppen, IPAM, SSH-Schlüssel) bleiben erhalten und sind nach erneutem Installieren wieder da.
 
@@ -375,8 +381,8 @@ Die Sync-Datei lässt sich auch beim Start übergeben:
   Windows entscheidet die System-Webansicht.
 * **Zertifikate von RDP-Servern** (RDP im Tab): auf allen Systemen per Fingerabdruck wie oben.
 * **RDP im eigenen Fenster:** Linux FreeRDP, Windows `mstsc`, macOS Microsoft Remote Desktop.
-* **Optik:** Windows im Fluent-Stil, Linux im GTK-Stil, macOS mit Ampelknöpfen, schwebender
-  Seitenleiste und Werkzeugleiste aus Kapseln.
+* **Optik:** Windows im Fluent-Stil, Linux im GNOME-Stil (libadwaita), macOS mit Ampelknöpfen,
+  schwebender Seitenleiste und Werkzeugleiste aus Kapseln.
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
 * **SSH-Konfiguration:** SSH ist in Rust eingebaut; Einträge aus `~/.ssh/config`
   (z. B. ProxyJump) werden nicht ausgewertet. `~/.ssh/known_hosts` wird genutzt.

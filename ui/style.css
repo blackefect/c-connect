@@ -423,7 +423,7 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .vm-autolock .s { font-size: 11px; color: var(--dim); }
 .vm-autolock select { width: auto; min-width: 140px; }
 .ssh-ended .r { font-size: 12px; overflow-wrap: anywhere; white-space: pre-line; }
-kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-left: 8px; border-radius: 4px; opacity: .75;
+kbd { font-size: 10.5px; line-height: 1; font-family: inherit; padding: 2px 5px; margin-left: 8px; border-radius: 4px; opacity: .75;
   box-shadow: inset 0 0 0 1px currentColor; }
 
 /* ======================================================================
@@ -970,3 +970,178 @@ body.immersive #pluginbar { display: none !important; }
 :root.look-macos .tab.overview { flex: 0 0 36px; min-width: 36px; }
 /* Platz für die Ampel nur, wenn sie über der Kopfleiste liegt (Seitenleiste aus bzw. automatisch ausgeblendet) */
 body.mac:not(.side-hidden):not(.autohide) #wc-left { display: none; }
+
+/* ---------- Linux: wie ein aktuelles GNOME-Programm (libadwaita) ----------
+   Farben, Größen und Zustände nach Adwaita (GNOME 47–49): flache Kopfleiste ohne Linie, zentrierter Titel,
+   rahmenlose Symbolknöpfe (34 px, Radius 6), Suchfeld wie GtkSearchEntry, Seitenleiste mit neutraler Auswahl,
+   Tableiste wie AdwTabBar, Karten mit Schatten, Dialoge wie AdwDialog/AdwAlertDialog.
+   Grundelemente über :where(), damit die Regeln einzelner Bausteine (gleiche oder höhere Spezifität) gewinnen.
+   Die Farben gelten nur für das Theme „System“; eigene Themes setzen --bg, --fg … direkt (applyTheme). */
+:root.look-linux {
+  --bg: #ffffff; --fg: #323236; --side: #ebebed; --card: #ffffff; --accent: #3584e4; --accent-fg: #ffffff;
+  --border: rgba(0,0,6,.15); --dim: rgba(0,0,6,.55); --hover: rgba(0,0,6,.07); --sel: rgba(0,0,6,.1);
+  --danger: #e01b24; --field: rgba(0,0,6,.08);
+  --shadow: 0 0 0 1px rgba(0,0,6,.03), 0 1px 3px 1px rgba(0,0,6,.07), 0 2px 6px 2px rgba(0,0,6,.03);
+  --r-s: 6px; --r: 6px; --r-l: 12px; --r-xl: 14px; --toolbar-h: 47px;
+  --head: var(--bg); --line: color-mix(in srgb, var(--fg) 12%, transparent);
+  --dlg: color-mix(in srgb, var(--bg) 98%, var(--fg));
+  --pop-shadow: 0 0 0 1px rgba(0,0,6,.06), 0 1px 5px 1px rgba(0,0,6,.09), 0 2px 14px 3px rgba(0,0,6,.05);
+}
+:root.look-linux.dark {
+  --bg: #222226; --fg: #ffffff; --side: #2e2e32; --card: color-mix(in srgb, var(--bg) 86%, #fff);
+  --accent: #3584e4; --accent-fg: #ffffff;
+  --border: rgba(255,255,255,.15); --dim: rgba(255,255,255,.55); --hover: rgba(255,255,255,.07); --sel: rgba(255,255,255,.1);
+  --field: rgba(255,255,255,.08);
+  --shadow: 0 0 0 1px rgba(0,0,6,.09), 0 1px 3px 1px rgba(0,0,6,.2), 0 2px 6px 2px rgba(0,0,6,.1);
+  --head: color-mix(in srgb, var(--bg) 93%, #fff); --line: rgba(0,0,6,.36);
+  --dlg: color-mix(in srgb, var(--bg) 90%, #fff);
+  --pop-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 1px 5px 1px rgba(0,0,6,.25), 0 2px 14px 3px rgba(0,0,6,.2);
+}
+:root.look-linux body { font: 14px/1.4 "Adwaita Sans", "Cantarell", system-ui, "Noto Sans", sans-serif; }
+:root.look-linux .mono { font-family: "Adwaita Mono", "Source Code Pro", "DejaVu Sans Mono", "Noto Sans Mono", monospace; }
+
+/* Knöpfe: ohne Rahmen und Schatten, Fläche aus der Textfarbe; Textknöpfe fett wie unter Adwaita */
+:where(:root.look-linux) button { background: color-mix(in srgb, var(--fg) 10%, transparent); box-shadow: none; border-radius: 6px;
+  min-height: 34px; padding: 5px 14px; }
+:where(:root.look-linux) button:hover { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+:where(:root.look-linux) button:active { background: color-mix(in srgb, var(--fg) 25%, transparent); }
+:where(:root.look-linux) button.icon, :where(:root.look-linux) button.flat { background: transparent; }
+:where(:root.look-linux) button.icon:hover, :where(:root.look-linux) button.flat:hover { background: var(--hover); }
+:where(:root.look-linux) button.icon:active, :where(:root.look-linux) button.flat:active { background: color-mix(in srgb, var(--fg) 16%, transparent); }
+:where(:root.look-linux) button.suggested { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+:where(:root.look-linux) button.suggested:hover { background: color-mix(in srgb, var(--accent) 90%, #fff); }
+:where(:root.look-linux) button.suggested:active { background: color-mix(in srgb, var(--accent) 80%, #000); }
+:where(:root.look-linux) button.destructive { background: var(--danger); color: #fff; }
+:where(:root.look-linux) button.destructive:hover { background: color-mix(in srgb, var(--danger) 90%, #fff); }
+:where(:root.look-linux) button.big { padding: 8px 28px; min-height: 40px; }
+:where(:root.look-linux) button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 0; }
+:root.look-linux .modal .mfoot button, :root.look-linux .status-page .btns button, :root.look-linux .pl-cbtns button,
+:root.look-linux button.suggested, :root.look-linux button.destructive, :root.look-linux button.big { font-weight: 700; }
+
+/* Eingabefelder: graue Fläche ohne Rahmen, Fokus als Ring in der Akzentfarbe */
+:where(:root.look-linux) input[type=text], :where(:root.look-linux) input[type=password], :where(:root.look-linux) input[type=number],
+:where(:root.look-linux) input[type=search], :where(:root.look-linux) input:not([type]), :where(:root.look-linux) select,
+:where(:root.look-linux) textarea { background: var(--field); box-shadow: none; border-radius: 6px; min-height: 34px; padding: 5px 9px; }
+:where(:root.look-linux) input:focus, :where(:root.look-linux) select:focus, :where(:root.look-linux) textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: -2px; }
+:where(:root.look-linux) select { -webkit-appearance: none; appearance: none; padding-right: 32px; cursor: default;
+  background: var(--field) url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23545458' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 9px center / 16px 16px; }
+:where(:root.look-linux.dark) select { background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23d0d0d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E"); }
+:where(:root.look-linux) select:hover { background-color: color-mix(in srgb, var(--fg) 12%, transparent); }
+:where(:root.look-linux) kbd { font-size: 11.5px; }
+:where(:root.look-linux) input.error { box-shadow: none; outline: 2px solid color-mix(in srgb, var(--danger) 55%, transparent); outline-offset: -2px; }
+
+/* Schalter wie GtkSwitch */
+:root.look-linux .switch { width: 46px; height: 26px; }
+:root.look-linux .switch span { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+:root.look-linux .switch span::after { width: 20px; height: 20px; left: 3px; top: 3px; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+:root.look-linux .switch input:checked + span::after { transform: translateX(20px); }
+
+/* Kopfleiste: flach in der Farbe der Kopfleiste, Titel und Untertitel mittig, Abstände 6 px */
+:root.look-linux #header { background: var(--head); border-bottom: 0; gap: 6px; padding: 0 6px; }
+:root.look-linux #title-box { text-align: center; padding: 0 6px; }
+:root.look-linux #title { font-size: 14px; font-weight: 700; }
+:root.look-linux #subtitle { font-size: 12px; }
+:root.look-linux #header .tool-group { gap: 4px; align-items: center; flex: none; }
+:root.look-linux #header button.icon, :root.look-linux #side-head button.icon, :root.look-linux #pluginbar .pl-manage {
+  min-width: 34px; height: 34px; min-height: 0; padding: 0 9px; justify-content: center; color: var(--fg); border-radius: 6px; }
+:root.look-linux #header button.icon svg.i, :root.look-linux #side-head button.icon svg.i, :root.look-linux #pluginbar .pl-manage svg.i {
+  width: 16px; height: 16px; }
+/* eingeschaltete Werkzeuge (Mehrfacheingabe, Dateibereich) wie gedrückte Umschaltknöpfe */
+:root.look-linux #header button.icon.on { background: color-mix(in srgb, currentColor 13%, transparent); }
+/* Fenster im Hintergrund: Inhalt der Kopfleisten blasser (wie :backdrop) */
+:root.look-linux body.blurred #title-box, :root.look-linux body.blurred #sidebar-btn, :root.look-linux body.blurred #pluginbar,
+:root.look-linux body.blurred #header .tool-group, :root.look-linux body.blurred #search-box, :root.look-linux body.blurred #side-head > * {
+  opacity: .5; transition: opacity .2s; }
+
+/* Plugin-Leiste: einfarbige Symbole als flache Knöpfe, ohne Trennstrich */
+:root.look-linux #pluginbar { gap: 2px; }
+:root.look-linux #pluginbar::after { display: none; }
+:root.look-linux .pl-btn { height: 34px; min-width: 34px; justify-content: center; padding: 0 12px 0 9px; gap: 6px; border-radius: 6px;
+  color: var(--fg); font-size: 13px; font-weight: 700; }
+:root.look-linux #pluginbar.compact .pl-btn, :root.look-linux #pluginbar.squeeze .pl-btn { padding: 0; width: 34px; }
+:root.look-linux .pl-btn:hover { background: var(--hover); }
+:root.look-linux .pl-btn:active { background: color-mix(in srgb, var(--fg) 16%, transparent); }
+:root.look-linux .pl-btn.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); box-shadow: none; }
+:root.look-linux .pl-btn .pl-tile { width: 16px; height: 16px; background: none; box-shadow: none; color: inherit; border-radius: 0; }
+:root.look-linux .pl-btn .pl-tile svg.i { width: 16px; height: 16px; stroke-width: 1.7; }
+:root.look-linux .pl-btn.off { color: color-mix(in srgb, var(--fg) 35%, transparent); }
+:root.look-linux .pl-btn.off .pl-tile { filter: none; opacity: 1; }
+:root.look-linux .pl-btn.off .pl-l { opacity: 1; }
+
+/* Suchfeld wie GtkSearchEntry in der Kopfleiste */
+:root.look-linux #search-box { flex-basis: 220px; height: 34px; padding: 0 9px; gap: 7px; border-radius: 6px; background: var(--field); }
+:root.look-linux #search-box > svg.i { width: 16px; height: 16px; stroke-width: 1.8; }
+:root.look-linux #search-box #search-field { font-size: 14px; }
+:root.look-linux #search-box:focus-within { background: var(--field); box-shadow: none;
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: -2px; }
+
+/* Seitenleiste: eigene Farbe, Kopf so hoch wie die Kopfleiste, Zeilen 34 px mit neutraler Auswahl */
+:root.look-linux #sidebar { border-right-color: var(--line); }
+:root.look-linux #side-head { padding: 0 6px; }
+:root.look-linux #side-foot { border-top: 0; height: 46px; padding: 0 6px; }
+:root.look-linux #side-foot button.icon { min-width: 34px; height: 34px; min-height: 0; padding: 0 9px; justify-content: center; }
+:root.look-linux .section-label { font-size: 13px; padding: 6px 18px 6px; }
+:root.look-linux #tree { padding: 0 6px 8px; }
+:root.look-linux .node { height: 34px; border-radius: 6px; padding: 0 8px 0 6px; margin: 0 0 2px; }
+:root.look-linux .node.sel, :root.look-linux #tree:focus-within .node.sel { background: var(--sel); color: var(--fg); }
+:root.look-linux #tree:focus-within .node.sel .tw { color: var(--dim); }
+:root.look-linux #tree:focus-within .node.sel .ni.fm { background-color: var(--c); }
+
+/* Tableiste wie AdwTabBar: in der Farbe der Kopfleiste, flache Tabs, Auswahl als graue Fläche,
+   Schließen rechts, darunter eine Schattenlinie zum Inhalt */
+:root.look-linux #tabbar { height: 42px; padding: 4px 6px; gap: 3px; background: var(--head); border-bottom: 1px solid var(--line); }
+:root.look-linux .tab { border-radius: 6px; color: color-mix(in srgb, var(--fg) 80%, transparent); }
+:root.look-linux .tab:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+:root.look-linux .tab.active { background: var(--sel); color: var(--fg); box-shadow: none; }
+:root.look-linux .tab .tt { font-size: 13px; }
+:root.look-linux .tab .tx { left: auto; right: 6px; }
+:root.look-linux .tab .tx:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+
+/* Menüs und Suchtreffer: Popover mit Radius 12, Zeilen neutral hervorgehoben */
+:root.look-linux .popover { border-radius: 12px; box-shadow: var(--pop-shadow); }
+:root.look-linux .popover .mi { border-radius: 6px; min-height: 32px; padding: 0 12px; }
+:root.look-linux .popover .mi:hover { background: var(--hover); color: inherit; }
+:root.look-linux .popover .mi:hover .k { color: var(--dim); opacity: 1; }
+:root.look-linux .cp { border-radius: 12px; box-shadow: var(--pop-shadow); }
+:root.look-linux .cp-item { border-radius: 6px; }
+:root.look-linux .cp-item.sel { background: var(--sel); color: inherit; }
+:root.look-linux .cp-item.sel .cp-l .t b { color: var(--accent); text-decoration: none; }
+:root.look-linux .cp-item.sel .cp-l .s, :root.look-linux .cp-item.sel .cp-tag { color: var(--dim); opacity: 1; }
+:root.look-linux .cmd-item.active { background: var(--sel); color: var(--fg); }
+:root.look-linux .ipam-item.active { background: var(--sel); color: var(--fg); }
+:root.look-linux .ipam-item.active .ipam-bar { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+:root.look-linux .ipam-item.active .ipam-bar > div { background: var(--accent); }
+:root.look-linux .ipam-item.active .ipam-bar.warn > div { background: var(--warn); }
+:root.look-linux .ipam-item.active .ipam-bar.crit > div { background: var(--danger); }
+
+/* Dialoge wie AdwDialog: helle Fensterfläche, runde Schließen-Taste, Karten (boxed-list) mit Schatten */
+:root.look-linux .modal-back { background: rgba(0,0,6,.2); backdrop-filter: none; }
+:root.look-linux .modal { background: var(--dlg); box-shadow: var(--pop-shadow); }
+:root.look-linux .modal .mhead h2 { font-size: 14px; }
+:root.look-linux .modal .mhead button.icon { width: 24px; height: 24px; min-height: 0; padding: 0; justify-content: center;
+  background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+:root.look-linux .modal .mhead button.icon:hover { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+:root.look-linux .modal .mfoot button { min-height: 34px; }
+/* Rückfragen wie AdwAlertDialog: großer Titel, Text mittig, Knöpfe nebeneinander (Abbrechen links) */
+:root.look-linux .modal.alert { width: min(372px, 100%); }
+:root.look-linux .alert .mhead { padding-top: 24px; }
+:root.look-linux .alert .mhead h2 { font-size: 18px; }
+:root.look-linux .alert .mbody { font-size: 14px; padding: 0 24px 12px; }
+:root.look-linux .alert .mfoot { flex-direction: row; flex-wrap: wrap; gap: 12px; padding: 12px 24px 24px; }
+:root.look-linux .alert .mfoot button { flex: 1 1 0; width: auto; min-width: 120px; min-height: 40px; border-radius: 999px; }
+:root.look-linux .group > h3, :root.look-linux .pl-head h3 { font-size: 14px; margin-bottom: 8px; }
+:root.look-linux .group > .desc, :root.look-linux .pl-head .desc { font-size: 13px; }
+:root.look-linux .rows { background: var(--card); box-shadow: var(--shadow); }
+:root.look-linux.dark .rows, :root.look-linux.dark .pl-card { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+:root.look-linux .row { min-height: 50px; padding: 8px 12px; }
+:root.look-linux .row + .row::before { left: 0; right: 0; border-top-color: var(--line); }
+:root.look-linux .row .label .s { font-size: 12.5px; }
+:root.look-linux .row.clickable:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+:root.look-linux .prefs nav { border-bottom-color: var(--line); }
+:root.look-linux .prefs nav { gap: 2px; }
+:root.look-linux .prefs nav button { font-size: 12px; min-width: 0; padding: 6px 9px 5px; color: color-mix(in srgb, var(--fg) 75%, transparent); border-radius: 6px; }
+:root.look-linux .prefs nav button svg.i { stroke-width: 1.5; }
+:root.look-linux .prefs nav button.active { background: var(--sel); color: var(--fg); font-weight: 700; }
+:root.look-linux .toast { background: color-mix(in srgb, #1e1e22 92%, transparent); padding: 10px 20px; font-size: 14px; }
+:root.look-linux.dark .toast { background: color-mix(in srgb, #4a4a50 94%, transparent); }

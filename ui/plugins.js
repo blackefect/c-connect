@@ -164,8 +164,9 @@ const Plugins = {
   },
 
   // ----- Plugin-Leiste -----
-  // Beschriftungen neben den Symbolen; ohne eigene Wahl unter macOS aus (Werkzeugleisten dort zeigen nur Symbole)
-  labelsOn() { return S.settings.pluginLabels ?? !document.documentElement.classList.contains('look-macos'); },
+  // Beschriftungen neben den Symbolen; ohne eigene Wahl nur unter Windows (macOS und GNOME zeigen in
+  // Werkzeug- bzw. Kopfleisten nur Symbole)
+  labelsOn() { return S.settings.pluginLabels ?? document.documentElement.classList.contains('look-windows'); },
   toggleLabels() { setSetting('pluginLabels', !this.labelsOn()); this.renderBar(); },
   renderBar() {
     const bar = $('#pluginbar'); if (!bar) return;

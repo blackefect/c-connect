@@ -265,7 +265,7 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   die Palette (`actions()`). Zustand der Symbole über `look()`; nach Änderungen `Plugins.refreshBar()`
   (ersetzt die früheren Kopfleisten-Knöpfe `#vault-btn`, `#cmd-btn` – `updateVaultButton()`,
   `Broadcast.refresh()`, `Commands.refreshButtons()` rufen es auf). Beschriftungen: `Plugins.labelsOn()`
-  (ohne Einstellung unter macOS aus).
+  (ohne Einstellung nur unter Windows an).
 - Mehrfacheingabe ist seit 2.11 **kein Plugin** mehr (Wunsch des Nutzers): `#bc-btn` in `.tool-group`,
   sichtbar bei aktivem Terminal-Tab oder solange an (`App.updateBcBtn()`, aufgerufen von
   `Broadcast.refresh()` und `App.updateFilesBtn()`), Kürzel Strg+Umschalt+B fest in app.js, kein
@@ -299,6 +299,12 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `#side-head` 36 px hoch, damit Ampel und Knöpfe auf einer Linie liegen), Werkzeugleiste in der Farbe
   des Inhalts, Knopfgruppen als „Glas“-Kapseln (`--glass`), einfarbige Plugin-Symbole, Tabs als
   Segmentleiste. Der Ampel-Platzhalter `#wc-left` nur bei ausgeblendeter Seitenleiste.
+- Linux soll wie ein aktuelles GNOME-Programm aussehen (seit 2.12, Block „Linux: wie ein aktuelles
+  GNOME-Programm“ am Ende von style.css, nur `:root.look-linux`): Adwaita-Farben (nur Theme „System“),
+  Kopfleiste 47 px flach mit Titel in der Mitte, Symbolknöpfe 34 px/Radius 6, Suchfeld wie GtkSearchEntry,
+  neutrale Auswahl (`--sel`) in Baum, Menüs, Suche, Listen; Tableiste wie AdwTabBar, Karten, Dialoge wie
+  AdwDialog/AdwAlertDialog, `select` mit eigenem Pfeil. Grundelemente (`button`, `input` …) über
+  `:where(:root.look-linux)`, damit Regeln einzelner Bausteine gleicher Spezifität weiter gewinnen.
   Unter macOS echte Ampelknöpfe; unter Linux **keine** Ampel, sondern Fensterknöpfe rechts im
   GTK-Stil; unter Windows Fluent-Stil (`:root.look-windows`, Test mit `VM_LOOK=windows`).
 - Schlanke geometrische Icons, farbige Symbolkacheln im Baum.
