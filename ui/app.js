@@ -499,7 +499,7 @@ const Win = {
       for (const d of document.querySelectorAll('#resize > div'))
         d.addEventListener('mousedown', e => { if (e.button === 0) { e.preventDefault(); this.w.startResizeDragging(d.dataset.d); } });
     }
-    for (const el of [$('#side-head'), $('#header'), $('#pluginbar'), $('#tabbar')]) {
+    for (const el of [$('#side-head'), $('#header'), $('#tabbar')]) {
       el.addEventListener('mousedown', e => {
         if (e.button !== 0 || e.target.closest('button, input, select, .tab, #wc')) return;
         e.preventDefault();

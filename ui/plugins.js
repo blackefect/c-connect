@@ -1,7 +1,7 @@
 'use strict';
 // Plugins: eingebaute Zusatzfunktionen, die sich unter Einstellungen › Plugins installieren und wieder
-// entfernen lassen. Installierte erscheinen als Symbol in der Plugin-Leiste (#pluginbar) unter der
-// Kopfleiste; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten gibt es nur, solange sie installiert sind.
+// entfernen lassen. Installierte erscheinen als Symbol in der Plugin-Leiste (#pluginbar) in der
+// Kopfleiste neben dem Titel; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten gibt es nur, solange sie installiert sind.
 // Es wird kein Code nachgeladen (CSP: script-src 'self'): Alle Plugins sind Teil des Programms,
 // „Installieren“ schaltet sie frei, „Entfernen“ blendet sie aus. Ihre Daten (Zugänge, Befehlsgruppen,
 // IPAM) bleiben dabei erhalten.
@@ -192,9 +192,25 @@ const Plugins = {
         tile, h('span', {class: 'pl-l'}, p.label));
       bar.append(b);
     }
-    bar.append(h('span', {class: 'spacer'}),
-      h('button', {class: 'icon pl-manage', title: 'Plugins verwalten …', onclick: () => openPreferences('plugins')}, ico('puzzle')));
+    bar.append(h('button', {class: 'icon pl-manage', title: 'Plugins verwalten …', onclick: () => openPreferences('plugins')}, ico('puzzle')));
     this.refreshBar();
+    this.fit();
+  },
+  // Die Leiste teilt sich die Kopfleiste mit dem Titel: Bleibt ihm mit Beschriftungen weniger als
+  // TITLE_MIN, nur die Symbole zeigen. Läuft bei jeder Größenänderung von Kopfleiste und Knöpfen daneben
+  // (nicht des Titels – den ändert fit() selbst, das gäbe eine ResizeObserver-Schleife).
+  fit() {
+    const bar = $('#pluginbar'), title = $('#title-box');
+    if (!bar || !title) return;
+    if (!this._ro && typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => this.fit());
+      for (const el of [$('#header'), $('#header .tool-group'), $('#wc-left'), $('#wc-right')]) if (el) this._ro.observe(el);
+    }
+    bar.classList.remove('squeeze');
+    if (bar.classList.contains('hidden') || bar.classList.contains('compact')) return;
+    const TITLE_MIN = 150;
+    // Platz für Titel und Leiste zusammen minus die volle Breite der Leiste mit Beschriftungen
+    if (title.offsetWidth + bar.offsetWidth - bar.scrollWidth < TITLE_MIN) bar.classList.add('squeeze');
   },
   // Zustand der Knöpfe (Symbol, Hinweis, an/aus) auffrischen – billig, oft aufgerufen
   refreshBar() {
@@ -260,14 +276,14 @@ function pluginsPage(rerender) {
     clear(wrap).append(
       h('div', {class: 'pl-head'},
         h('div', {}, h('h3', {}, 'Plugins'),
-          h('p', {class: 'desc'}, 'Zusatzfunktionen nach Bedarf. Installierte Plugins erscheinen als Symbol in der Plugin-Leiste oben. ' +
+          h('p', {class: 'desc'}, 'Zusatzfunktionen nach Bedarf. Installierte Plugins erscheinen als Symbol in der Kopfleiste. ' +
             'Entfernen blendet ein Plugin wieder aus – seine Daten bleiben erhalten.')),
         seg),
       cards,
       group('Plugin-Leiste', null,
-        row('Plugin-Leiste anzeigen', 'Unter der Kopfleiste, sobald ein Plugin installiert ist · Rechtsklick auf ein Symbol: weitere Aktionen',
+        row('Plugin-Leiste anzeigen', 'In der Kopfleiste neben dem Titel, sobald ein Plugin installiert ist · Rechtsklick auf ein Symbol: weitere Aktionen',
           switchEl(S.settings.pluginBar !== false, v => { setSetting('pluginBar', v); Plugins.renderBar(); })),
-        row('Beschriftungen anzeigen', 'Sonst nur die Symbole', switchEl(S.settings.pluginLabels !== false, v => { setSetting('pluginLabels', v); Plugins.renderBar(); }))));
+        row('Beschriftungen anzeigen', 'Sonst nur die Symbole. Ist das Fenster zu schmal, fallen sie von selbst weg.', switchEl(S.settings.pluginLabels !== false, v => { setSetting('pluginLabels', v); Plugins.renderBar(); }))));
   }
   function card(p) {
     const on = Plugins.on(p.id);

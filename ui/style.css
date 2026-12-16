@@ -789,9 +789,11 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 .ipam-chip:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); }
 
 /* ---------- Plugin-Leiste und Plugin-Store (plugins.js) ---------- */
-#pluginbar { height: 34px; flex: none; gap: 2px; padding: 0 8px; user-select: none; -webkit-user-select: none;
-  background: color-mix(in srgb, var(--side) 45%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); }
-.pl-btn { display: inline-flex; align-items: center; gap: 7px; height: 26px; min-height: 0; padding: 0 9px 0 4px;
+/* in der Kopfleiste zwischen Titel und Werkzeugknöpfen; passt sie nicht, fallen die Beschriftungen weg (.squeeze, Plugins.fit) */
+#pluginbar { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#pluginbar::after { content: ''; flex: none; width: 1px; height: 20px; margin: 0 4px 0 6px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.pl-btn { display: inline-flex; align-items: center; gap: 7px; height: 28px; min-height: 0; padding: 0 9px 0 4px; flex: none;
   font-size: 12px; white-space: nowrap; border-radius: var(--r-s); }
 .pl-btn:hover { background: var(--hover); }
 .pl-btn:active { background: color-mix(in srgb, var(--fg) 11%, transparent); }
@@ -804,14 +806,13 @@ kbd { font: 10.5px/1 inherit; font-family: inherit; padding: 2px 5px; margin-lef
 .pl-tile svg.i { width: 13px; height: 13px; stroke-width: 2; }
 .pl-tile.big { width: 40px; height: 40px; border-radius: 10px; }
 .pl-tile.big svg.i { width: 23px; height: 23px; stroke-width: 1.8; }
-#pluginbar.compact .pl-btn { padding: 0 3px; }
-#pluginbar.compact .pl-l { display: none; }
-#pluginbar .pl-manage { padding: 4px 6px; }
+#pluginbar.compact .pl-btn, #pluginbar.squeeze .pl-btn { padding: 0 4px; }
+#pluginbar.compact .pl-l, #pluginbar.squeeze .pl-l { display: none; }
+#pluginbar .pl-manage { padding: 4px 6px; flex: none; }
 #pluginbar .pl-manage svg.i { width: 15px; height: 15px; }
-:root.look-windows #pluginbar { background: var(--side); border-bottom: 0; height: 36px; }
-:root.look-windows .pl-btn { padding: 0 10px 0 5px; height: 28px; border-radius: 4px; }
+:root.look-windows .pl-btn { padding: 0 10px 0 5px; height: 32px; border-radius: 4px; }
 :root.look-windows .pl-btn.on { background: color-mix(in srgb, var(--pc) 17%, transparent); }
-:root.look-windows #pluginbar.compact .pl-btn { padding: 0 4px; }
+:root.look-windows #pluginbar.compact .pl-btn, :root.look-windows #pluginbar.squeeze .pl-btn { padding: 0 6px; }
 body.immersive #pluginbar { display: none !important; }
 
 .pl-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 12px; }

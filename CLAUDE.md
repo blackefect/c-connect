@@ -257,7 +257,9 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `broadcast`, Befehlspalette `palette`, IPAM `ipam`, SSH-Schlüssel `sshkeys`); Zustand `S.settings.plugins = {id: bool}`
   (synchronisiert), fehlt ein Eintrag, gilt `default` – was es vor dem Store gab, ist vorinstalliert.
   Kein Nachladen von Code (CSP), „Installieren“ schaltet nur frei; Daten bleiben beim Entfernen.
-- Installiert = Symbol in `#pluginbar` (unter `#header`), Kürzel Strg+Umschalt+`code` über
+- Installiert = Symbol in `#pluginbar` (im `#header` zwischen `#title-box` und `.tool-group`; passt die Leiste
+  mit Beschriftungen nicht neben den Titel, setzt `Plugins.fit()` per ResizeObserver `.squeeze` = nur Symbole.
+  Beobachtet werden Kopfleiste und Nachbarn, nicht der Titel – sonst ResizeObserver-Schleife), Kürzel Strg+Umschalt+`code` über
   `Plugins.shortcut()`, Menüeintrag, Einstellungsseite (`page`, eingereiht über `prefsPages()` in
   settings.js; `openPreferences(id)` einer nicht installierten Seite zeigt „Plugins“), Aktionen für
   die Palette (`actions()`). Zustand der Symbole über `look()`; nach Änderungen `Plugins.refreshBar()`

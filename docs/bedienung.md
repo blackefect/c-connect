@@ -17,7 +17,7 @@ Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
 Einzelne Funktionen lassen sich unter **Einstellungen › Plugins** (auch Menü › *Plugins verwalten*)
 installieren und wieder entfernen. Installierte Plugins erscheinen als farbiges Symbol in der
-**Plugin-Leiste** unter der Kopfleiste; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
+**Plugin-Leiste** in der Kopfleiste rechts neben dem Titel (reicht der Platz nicht, ohne Beschriftung); ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
 gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus – seine Daten
 (Zugänge, Befehlsgruppen, IPAM, SSH-Schlüssel) bleiben erhalten und sind nach erneutem Installieren wieder da.
 
