@@ -880,7 +880,7 @@ function shortcutsDialog() {
     ['Strg+Bild↑/↓', 'Tab wechseln'], ['Strg+C (bei Markierung), Strg+Umschalt+C', 'Im Terminal kopieren'],
     [S.platform === 'windows' ? 'Strg+V, Strg+Umschalt+V' : 'Strg+Umschalt+V, Umschalt+Einfg', 'Im Terminal einfügen'],
     ['Strg+Klick auf Link', 'Link aus dem Terminal im Browser öffnen'], ['Rechtsklick im Terminal', 'Kopieren, Einfügen, Link öffnen'],
-    ['Strg+Umschalt+F', 'Dateibereich (SFTP) im SSH-Tab ein-/ausblenden'], ...Plugins.shortcutRows(), ['Strg+,', 'Einstellungen'],
+    ['Strg+Umschalt+F', 'Dateibereich (SFTP) im SSH-Tab ein-/ausblenden'], ['Strg+Umschalt+B', 'Mehrfacheingabe ein/aus (in mehreren Terminal-Tabs gleichzeitig schreiben)'], ...Plugins.shortcutRows(), ['Strg+,', 'Einstellungen'],
     ['F9', 'Seitenleiste ein/aus'], ['Strg+Alt+Enter / F11', 'Vollbild für RDP/VNC im Tab'],
     ['Linker Fensterrand', 'Leiste einblenden (bei automatischem Ausblenden)']];
   openModal({title: 'Tastenkürzel', cls: 'mid', body: h('table', {class: 'kbd-table'}, ...rowsK.map(([k, v]) => h('tr', {}, h('td', {}, h('b', {}, k)), h('td', {}, v))))});

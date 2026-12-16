@@ -417,6 +417,18 @@ const App = {
     b.classList.toggle('hidden', !t || t.kind !== 'ssh' || !!t.local);
     b.classList.toggle('on', !!(t && t.files));
     Commands.refreshButtons();
+    this.updateBcBtn();
+  },
+  // Mehrfacheingabe: Symbol bei den Werkzeugknöpfen, solange ein Terminal-Tab (SSH, lokale Shell) aktiv
+  // ist – und solange sie eingeschaltet ist, damit sie sich von überall wieder ausschalten lässt
+  updateBcBtn() {
+    const b = $('#bc-btn'); if (!b) return;
+    const t = Tabs.active;
+    b.classList.toggle('hidden', !Broadcast.enabled && !(t && Broadcast.tabs.has(t)));
+    b.classList.toggle('on', Broadcast.enabled);
+    b.title = Broadcast.enabled
+      ? `Mehrfacheingabe AN – ${Broadcast.members().length} Terminal-Tab(s) empfangen (Strg+Umschalt+B)`
+      : 'Mehrfacheingabe: in mehreren Terminal-Tabs gleichzeitig schreiben (Strg+Umschalt+B)';
   },
   hideSidebar() { document.body.classList.remove('side-open'); },
   // Zeiten für das automatische Ein-/Ausblenden (Einstellungen › Darstellung › Seitenleiste)
@@ -501,7 +513,7 @@ const Win = {
     }
     for (const el of [$('#side-head'), $('#header'), $('#tabbar')]) {
       el.addEventListener('mousedown', e => {
-        if (e.button !== 0 || e.target.closest('button, input, select, .tab, #wc')) return;
+        if (e.button !== 0 || e.target.closest('button, input, select, .tab, #wc, #search-box')) return;
         e.preventDefault();
         if (e.detail === 2) this.w.toggleMaximize(); else this.w.startDragging();
       });
@@ -530,6 +542,7 @@ document.addEventListener('keydown', e => {
   else if (ctrl && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); quickConnectDialog(); }
   else if (ctrl && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); Tabs.close(Tabs.active); }
   else if (ctrl && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); App.toggleFiles(); }
+  else if (ctrl && e.shiftKey && e.code === 'KeyB') { e.preventDefault(); Broadcast.setEnabled(!Broadcast.enabled); }
   else if (ctrl && e.shiftKey && !e.altKey && Plugins.shortcut(e)) { /* Kürzel eines installierten Plugins */ }
   else if (ctrl && e.code === 'Comma') { e.preventDefault(); openPreferences(); }
   else if (ctrl && k === 'PageDown') { e.preventDefault(); Tabs.step(1); }
@@ -572,6 +585,9 @@ async function init() {
   $('#sidebar-btn').onclick = () => App.toggleSidebar();
   $('#menu-btn').onclick = () => App.menu();
   $('#pluginbar').addEventListener('contextmenu', e => { if (!e.target.closest('.pl-btn')) { e.preventDefault(); Plugins.barMenu(e.clientX, e.clientY); } });
+  $('#bc-btn').append(ico('keyboard'));
+  $('#bc-btn').onclick = () => Broadcast.popover($('#bc-btn'));
+  Palette.bindField();
   $('#files-btn').append(ico('files'));
   $('#files-btn').onclick = () => App.toggleFiles();
   $('#webfill-btn').append(ico('key'));

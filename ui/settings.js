@@ -176,9 +176,7 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
         row('VNC im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.vncEmbedded !== false, v => setSetting('vncEmbedded', v))),
         row('RDP-Darstellung', '„Schnell“ lässt Hintergrundbild, Animationen und Fensterinhalt beim Ziehen weg – deutlich flüssiger. Gilt ab der nächsten Verbindung.',
           selectEl([['fast', 'Schnell'], ['full', 'Vollständig']], S.settings.rdpQuality || 'fast', v => setSetting('rdpQuality', v))),
-        row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v)))),
-      Plugins.on('broadcast') ? group('Mehrfacheingabe', null,
-        row('In mehreren SSH-Tabs gleichzeitig schreiben', 'Startet immer ausgeschaltet · Strg+Umschalt+B', switchEl(Broadcast.enabled, v => Broadcast.setEnabled(v)))) : null);
+        row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v)))));
   }
 
   // ----- Zugangsdaten -----

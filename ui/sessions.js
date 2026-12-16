@@ -102,18 +102,19 @@ const Broadcast = {
   members() { return [...this.tabs].filter(t => t.bcMember); },
   setEnabled(v) {
     this.enabled = v; this.refresh();
-    toast(v ? `Mehrfacheingabe an – Eingaben gehen an ${this.members().filter(t => t.running).length} SSH-Tab(s) (orange umrandet)` : 'Mehrfacheingabe aus', 3000);
+    toast(v ? `Mehrfacheingabe an – Eingaben gehen an ${this.members().filter(t => t.running).length} Terminal-Tab(s) (orange umrandet)` : 'Mehrfacheingabe aus', 3000);
   },
   refresh() {
     for (const t of this.tabs) t.termWrap.classList.toggle('broadcast-member', this.enabled && t.bcMember);
-    // Symbol des Plugins „Mehrfacheingabe“ (und „Befehle“, dessen Hinweis davon abhängt)
+    // Symbol der Mehrfacheingabe in der Kopfleiste und das Plugin „Befehle“ (sein Hinweis hängt davon ab)
+    if (typeof App !== 'undefined') App.updateBcBtn();
     if (typeof Plugins !== 'undefined') Plugins.refreshBar();
   },
   popover(anchor) {
     const sw = switchEl(this.enabled, v => { this.setEnabled(v); });
     const list = h('div', {class: 'bc-list'});
     const tabs = [...this.tabs].sort((a, b) => Tabs.list.indexOf(a) - Tabs.list.indexOf(b));
-    if (!tabs.length) list.append(h('div', {class: 'dim'}, 'Keine SSH-Tabs offen'));
+    if (!tabs.length) list.append(h('div', {class: 'dim'}, 'Keine Terminal-Tabs offen'));
     for (const t of tabs) {
       const cb = h('input', {type: 'checkbox', checked: t.bcMember, onchange: () => { t.bcMember = cb.checked; this.refresh(); }});
       list.append(h('label', {class: 'check'}, cb, `Tab ${Tabs.list.indexOf(t)}: ${t.title}${t.running ? '' : ' (getrennt)'}`));

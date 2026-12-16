@@ -865,6 +865,7 @@ body.immersive #pluginbar { display: none !important; }
 .cp-empty { padding: 22px 12px; text-align: center; }
 .cp-foot { display: flex; align-items: center; gap: 14px; padding: 7px 14px; border-top: 1px solid var(--border); font-size: 11px; color: var(--dim); }
 .cp-foot kbd { margin-left: 0; }
+.cp-foot > span { white-space: nowrap; }
 :root.look-windows .cp { border-radius: 8px; }
 :root.look-windows .cp-item { border-radius: 4px; }
 
@@ -895,3 +896,77 @@ body.immersive #pluginbar { display: none !important; }
 :root.look-windows .cmd-item { background: transparent; box-shadow: none; min-height: 0; padding: 6px 10px; border-radius: 4px; }
 :root.look-windows .cmd-item:hover { background: var(--hover); }
 :root.look-windows .cmd-item.active { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* ---------- Suchfeld in der Kopfleiste (Plugin „Befehlspalette“, palette.js) ---------- */
+#search-box { display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 120px; height: 28px; padding: 0 9px;
+  border-radius: var(--r-s); background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--dim); cursor: text; }
+#search-box > svg.i { width: 14px; height: 14px; stroke-width: 2; }
+#search-box #search-field, #search-box #search-field:focus { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; outline: none; color: var(--fg); font-size: 13px; }
+#search-box #search-field::placeholder { color: var(--dim); }
+#search-box:focus-within { background: var(--field); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 0 .5px var(--border); }
+/* aufgeklappte Treffer unter dem Feld */
+.cp.cp-drop { position: fixed; z-index: 900; max-height: min(520px, 75vh); border-radius: var(--r-l); animation: drop .14s var(--ease); }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+:root.look-windows #search-box { border-radius: 4px; background: var(--field); height: 32px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--fg) 35%, transparent); }
+:root.look-windows #search-box:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent), inset 0 -2px 0 var(--accent); }
+:root.look-windows .cp.cp-drop { border-radius: 8px; }
+
+/* ---------- macOS: näher am aktuellen macOS ----------
+   Schwebende Seitenleiste mit runden Ecken, Werkzeugleiste ohne eigene Fläche, ihre Knöpfe in
+   „Glas“-Kapseln (Gruppen), einfarbige Symbole, Suchfeld als Kapsel, Tabs als Segmentleiste. */
+:root.look-macos { --glass: rgba(255,255,255,.86); --glass-line: rgba(0,0,0,.11);
+  --glass-shadow: 0 0 0 .5px var(--glass-line), 0 1px 2px rgba(0,0,0,.06), 0 3px 12px rgba(0,0,0,.05); }
+:root.look-macos.dark { --glass: rgba(255,255,255,.075); --glass-line: rgba(255,255,255,.13);
+  --glass-shadow: 0 0 0 .5px var(--glass-line), 0 1px 3px rgba(0,0,0,.35); }
+/* Seitenleiste als abgesetzte Fläche; die Ampel (main.rs, Mitte 26 pt) liegt in ihrer Kopfzeile */
+:root.look-macos body:not(.autohide) #sidebar { margin: 8px 0 8px 8px; border-radius: 16px; border-right: 0;
+  box-shadow: 0 0 0 .5px color-mix(in srgb, var(--fg) 10%, transparent), 0 2px 10px rgba(0,0,0,.05); }
+:root.look-macos.dark body:not(.autohide) #sidebar { box-shadow: 0 0 0 .5px rgba(255,255,255,.1), 0 2px 12px rgba(0,0,0,.3); }
+:root.look-macos #side-head { height: 36px; }
+:root.look-macos body.autohide #side-head { height: 36px; }
+:root.look-macos #side-foot { border-top: 0; height: 40px; padding: 0 8px; }
+:root.look-macos .section-label { padding: 6px 18px 4px; }
+:root.look-macos .node { height: 28px; border-radius: 8px; }
+/* Werkzeugleiste: gleiche Fläche wie der Inhalt, keine Trennlinie */
+:root.look-macos #header { background: var(--bg); border-bottom: 0; gap: 8px; padding: 0 12px 0 10px; }
+:root.look-macos #title { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+:root.look-macos #subtitle { font-size: 11.5px; }
+/* Kapseln */
+:root.look-macos #sidebar-btn, :root.look-macos #pluginbar, :root.look-macos #header .tool-group, :root.look-macos #search-box {
+  height: 34px; border-radius: 999px; background: var(--glass); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+:root.look-macos #sidebar-btn { width: 34px; padding: 0; justify-content: center; flex: none; }
+:root.look-macos #sidebar-btn:hover { background: color-mix(in srgb, var(--glass) 100%, var(--fg) 6%); }
+:root.look-macos #header .tool-group { align-items: center; gap: 0; padding: 0 3px; flex: none; }
+:root.look-macos #header .tool-group button.icon, :root.look-macos #pluginbar .pl-manage {
+  width: 30px; height: 28px; padding: 0; justify-content: center; border-radius: 999px; }
+:root.look-macos #header button.icon svg.i { width: 17px; height: 17px; }
+:root.look-macos #pluginbar { padding: 0 3px; gap: 0; }
+:root.look-macos #pluginbar::after { display: none; }
+:root.look-macos .pl-btn { height: 28px; min-width: 30px; justify-content: center; border-radius: 999px; padding: 0 9px 0 7px; gap: 5px;
+  font-size: 13px; color: color-mix(in srgb, var(--fg) 78%, transparent); }
+:root.look-macos #pluginbar.compact .pl-btn, :root.look-macos #pluginbar.squeeze .pl-btn { padding: 0; width: 30px; }
+:root.look-macos .pl-btn:hover { background: var(--hover); color: var(--fg); }
+:root.look-macos .pl-btn.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); box-shadow: none; }
+/* einfarbige Symbole statt bunter Kacheln */
+:root.look-macos .pl-btn .pl-tile { width: 18px; height: 18px; background: none; box-shadow: none; color: inherit; border-radius: 0; }
+:root.look-macos .pl-btn .pl-tile svg.i { width: 17px; height: 17px; stroke-width: 1.6; }
+:root.look-macos .pl-btn.off { color: color-mix(in srgb, var(--fg) 30%, transparent); }
+:root.look-macos .pl-btn.off .pl-tile { filter: none; opacity: 1; }
+:root.look-macos .pl-btn.off .pl-l { opacity: 1; }
+/* Suchfeld als Kapsel */
+:root.look-macos #search-box { flex-basis: 190px; padding: 0 12px 0 11px; gap: 6px; }
+:root.look-macos #search-box:focus-within { background: var(--field); box-shadow: 0 0 0 .5px var(--glass-line), 0 0 0 3.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+:root.look-macos .cp.cp-drop { border-radius: 16px; }
+/* Tabs: Segmentleiste unter der Werkzeugleiste */
+:root.look-macos #tabbar { height: 34px; margin: 0 12px 8px; padding: 3px; gap: 2px; border-radius: 999px; border-bottom: 0;
+  background: color-mix(in srgb, var(--fg) 6%, transparent); }
+:root.look-macos .tab { border-radius: 999px; min-width: 120px; }
+:root.look-macos .tab:hover:not(.active) { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+:root.look-macos .tab.active { background: var(--bg); box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 1px 3px rgba(0,0,0,.1); }
+:root.look-macos.dark .tab.active { background: color-mix(in srgb, var(--fg) 17%, transparent); box-shadow: 0 0 0 .5px rgba(255,255,255,.08); }
+:root.look-macos .tab .tt { font-size: 12.5px; }
+:root.look-macos .tab.overview { flex: 0 0 36px; min-width: 36px; }
+/* Platz für die Ampel nur, wenn sie über der Kopfleiste liegt (Seitenleiste aus bzw. automatisch ausgeblendet) */
+body.mac:not(.side-hidden):not(.autohide) #wc-left { display: none; }

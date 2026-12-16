@@ -8,6 +8,19 @@ Angelehnt an Royal TSX unter macOS: keine eigene Titelleiste (Kopfleiste zum Ver
 Doppelklick maximiert, unter Linux Fensterknöpfe rechts wie in einer GTK-Kopfleiste, unter macOS die Ampel des Systems), Quellliste mit
 farbigen Symbolkacheln, Fenstertabs, schlanke Linien-Symbole.
 
+Unter **macOS** wie aktuelle Mac-Programme: Die Seitenleiste schwebt als abgerundete Fläche im
+Fenster (die Ampel sitzt in ihr), die Werkzeugleiste hat keine eigene Fläche, ihre Knöpfe stehen in
+Kapseln (Plugins, Werkzeuge, Suchfeld) mit einfarbigen Symbolen, die Tabs bilden eine Segmentleiste.
+
+In der Kopfleiste stehen rechts neben dem Titel die Symbole der Plugins, dann die Werkzeuge des
+aktiven Tabs – **Mehrfacheingabe** (in SSH-Tabs und lokalen Shells), **Dateibereich** (SSH),
+**Anmeldedaten eintragen** (Web) – und das Menü, ganz rechts das **Suchfeld** (Plugin Befehlspalette).
+
+**Mehrfacheingabe** (Strg+Umschalt+B oder das Tastatur-Symbol): Was in einem angehakten
+Terminal-Tab getippt wird, geht auch an alle anderen angehakten Tabs (orange umrandet). Das Symbol
+öffnet Schalter und Tab-Auswahl; solange die Mehrfacheingabe an ist, bleibt es (orange) sichtbar.
+Sie startet immer ausgeschaltet.
+
 Unter **Windows** folgt die Oberfläche dem Fluent-Design von Windows 11: Segoe UI, eckige
 Fensterknöpfe (Schließen rot), kleinere Rundungen, Eingabefelder mit Akzent-Unterstrich,
 Auswahl im Baum mit Akzentstrich, Dialoge mit Titel links und abgesetzter Knopfleiste.
@@ -17,7 +30,8 @@ Zum Ansehen unter Linux: `VM_LOOK=windows c-connect`.
 
 Einzelne Funktionen lassen sich unter **Einstellungen › Plugins** (auch Menü › *Plugins verwalten*)
 installieren und wieder entfernen. Installierte Plugins erscheinen als farbiges Symbol in der
-**Plugin-Leiste** in der Kopfleiste rechts neben dem Titel (reicht der Platz nicht, ohne Beschriftung); ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
+**Plugin-Leiste** in der Kopfleiste rechts neben dem Titel (reicht der Platz nicht, ohne Beschriftung;
+unter macOS ohne eigene Wahl nur die Symbole), die Befehlspalette als Suchfeld; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
 gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus – seine Daten
 (Zugänge, Befehlsgruppen, IPAM, SSH-Schlüssel) bleiben erhalten und sind nach erneutem Installieren wieder da.
 
@@ -25,8 +39,7 @@ gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus 
 |---|---|---|---|
 | Passwortmanager | Passwörter (zeigt den Sperrzustand des eigenen Tresors) | Strg+Umschalt+P | ja |
 | Befehle | Befehle (nur in SSH-Tabs und lokalen Shells aktiv) | – | ja |
-| Mehrfacheingabe | Mehrfacheingabe (hervorgehoben, solange an) | Strg+Umschalt+B | ja |
-| Befehlspalette | Suchen | Strg+Umschalt+K | nein |
+| Befehlspalette | Suchfeld ganz rechts | Strg+Umschalt+K | nein |
 | IPAM | IPAM | Strg+Umschalt+I | nein |
 | SSH-Schlüssel | Schlüssel | Strg+Umschalt+S | nein |
 
@@ -41,14 +54,15 @@ eine eingebaute Funktion frei.
 
 ## Befehlspalette
 
-Plugin **Befehlspalette**, **Strg+Umschalt+K** (macOS: Cmd+Umschalt+K) oder das Symbol *Suchen*:
-ein Suchfeld über offene Tabs, alle Verbindungen (mit Ordnerpfad und Host) und Aktionen – neue
+Plugin **Befehlspalette**: das **Suchfeld** rechts in der Kopfleiste, **Strg+Umschalt+K** (macOS:
+Cmd+Umschalt+K) setzt den Cursor hinein. Die Treffer klappen unter dem Feld auf – offene Tabs, alle Verbindungen (mit Ordnerpfad und Host) und Aktionen – neue
 Verbindung, Schnellverbindung, Einstellungsseiten, Theme wechseln, Seitenleiste, Tab schließen
 und die Aktionen installierter Plugins (z. B. „System aktualisieren“ und die Befehle der Gruppen
 im aktiven SSH-Tab, IPAM öffnen). Die Suche ist unscharf: `w11` findet „win11“, mehrere Wörter
 müssen alle passen (`server web`). Mit `>` am Anfang nur Aktionen, mit `@` nur Verbindungen.
 Pfeiltasten wählen, Enter verbindet bzw. führt aus, Umschalt+Enter bearbeitet eine Verbindung,
-Esc schließt.
+Esc oder ein Klick daneben schließt. Ist das Suchfeld nicht zu sehen, öffnet das Kürzel die Suche
+als Fenster in der Mitte.
 
 ## IPAM (Netze, VLANs, IP-Adressen)
 
@@ -361,7 +375,8 @@ Die Sync-Datei lässt sich auch beim Start übergeben:
   Windows entscheidet die System-Webansicht.
 * **Zertifikate von RDP-Servern** (RDP im Tab): auf allen Systemen per Fingerabdruck wie oben.
 * **RDP im eigenen Fenster:** Linux FreeRDP, Windows `mstsc`, macOS Microsoft Remote Desktop.
-* **Optik:** Windows im Fluent-Stil, Linux im GTK-Stil, macOS mit Ampelknöpfen.
+* **Optik:** Windows im Fluent-Stil, Linux im GTK-Stil, macOS mit Ampelknöpfen, schwebender
+  Seitenleiste und Werkzeugleiste aus Kapseln.
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
 * **SSH-Konfiguration:** SSH ist in Rust eingebaut; Einträge aus `~/.ssh/config`
   (z. B. ProxyJump) werden nicht ausgewertet. `~/.ssh/known_hosts` wird genutzt.

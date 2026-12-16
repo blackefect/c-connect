@@ -2,6 +2,8 @@
 // Befehlspalette (Plugin „Befehlspalette“, Strg+Umschalt+K): Verbindungen, offene Tabs und Aktionen
 // per Tastatur suchen und ausführen. „>“ am Anfang sucht nur Aktionen, „@“ nur Verbindungen.
 // Aktionen kommen aus dem Programm selbst und aus den installierten Plugins (Plugins.actions()).
+// Normalfall: Suchfeld in der Kopfleiste (#search-field), die Treffer klappen darunter auf. Ist das Feld
+// nicht sichtbar (z. B. in einem Dialog), erscheint die Palette wie früher als Fenster in der Mitte.
 
 // ---------- Unscharfe Suche ----------
 // Gefaltet: klein, ohne Akzente/Umlaut-Punkte; jedes Zeichen bleibt eine Stelle (Treffer-Indizes passen).
@@ -95,6 +97,8 @@ function cpItems() {
   // Reihenfolge: Wichtiges zuerst (ohne Suchwort erscheinen nur die ersten zwölf)
   const actions = [
     act('Schnellverbindung', 'bolt', () => quickConnectDialog(), 'Strg+Umschalt+A'),
+    Broadcast.tabs.size ? act(Broadcast.enabled ? 'Mehrfacheingabe ausschalten' : 'Mehrfacheingabe einschalten', 'keyboard',
+      () => Broadcast.setEnabled(!Broadcast.enabled), 'Strg+Umschalt+B', 'In mehreren Terminal-Tabs gleichzeitig schreiben') : null,
     ...Plugins.actions().map(a => Object.assign({kind: 'action', group: 'Aktionen', tag: 'Plugin'}, a)),
     Tabs.active && Tabs.active !== Tabs.overview ? act('Tab schließen', 'x', () => Tabs.close(Tabs.active), 'Strg+Umschalt+W', Tabs.active.title) : null,
     ...neu.slice(0, 2),
@@ -114,22 +118,55 @@ function cpItems() {
 // ---------- Fenster ----------
 const Palette = {
   el: null,
-  open(initial = '') {
+  field() { const f = $('#search-field'); return f && f.offsetParent ? f : null; },
+  // Suchfeld der Kopfleiste: Fokus, Klick oder Tippen klappt die Treffer auf
+  bindField() {
+    const f = $('#search-field'); if (!f) return;
+    f.parentElement.prepend(ico('search'));
+    const show = e => { if (!this.el) this.open(f.value, e && e.relatedTarget); };
+    f.addEventListener('focus', show);
+    f.addEventListener('mousedown', () => { if (document.activeElement === f) show(); });
+    f.addEventListener('input', () => show());
+  },
+  open(initial = '', prev = null) {
     if (this.el) { this.el.input.focus(); return; }
+    const field = document.querySelector('.modal-back') ? null : this.field();
     overlayOpened();
-    const prevFocus = document.activeElement;
+    const prevFocus = prev || (document.activeElement !== field ? document.activeElement : null);
     const src = cpItems();
-    const input = h('input', {type: 'text', class: 'cp-input', value: initial, spellcheck: false, autocapitalize: 'off',
-      placeholder: 'Verbindung, Tab oder Aktion suchen …'});
     const list = h('div', {class: 'cp-list', role: 'listbox'});
     const foot = h('div', {class: 'cp-foot'});
-    const box = h('div', {class: 'cp', role: 'dialog'}, h('div', {class: 'cp-head'}, ico('search'), input), list, foot);
-    const back = h('div', {class: 'modal-back cp-back'}, box);
+    const ac = new AbortController(), sig = {signal: ac.signal};
+    let input, box, back = null;
+    if (field) {
+      // aufgeklappt unter dem Suchfeld, rechtsbündig mit ihm
+      input = field;
+      if (initial && input.value !== initial) input.value = initial;
+      box = h('div', {class: 'cp cp-drop', role: 'dialog'}, list, foot);
+      const place = () => {
+        const r = field.parentElement.getBoundingClientRect(), w = Math.min(620, innerWidth - 16);
+        Object.assign(box.style, {width: w + 'px', top: (r.bottom + 8) + 'px',
+          left: Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px', maxHeight: Math.max(200, innerHeight - r.bottom - 24) + 'px'});
+      };
+      place();
+      addEventListener('resize', place, sig);
+      document.addEventListener('mousedown', e => {
+        if (!box.contains(e.target) && !field.parentElement.contains(e.target)) close(false);
+      }, {capture: true, signal: ac.signal});
+    } else {
+      input = h('input', {type: 'text', class: 'cp-input', value: initial, spellcheck: false, autocapitalize: 'off',
+        placeholder: 'Verbindung, Tab oder Aktion suchen …'});
+      box = h('div', {class: 'cp', role: 'dialog'}, h('div', {class: 'cp-head'}, ico('search'), input), list, foot);
+      back = h('div', {class: 'modal-back cp-back'}, box);
+      back.addEventListener('mousedown', e => { if (e.target === back) close(); });
+    }
     let shown = [], sel = 0, closed = false;
 
     const close = (refocus = true) => {
       if (closed) return; closed = true;
-      back.remove(); overlayClosed(); this.el = null;
+      ac.abort();
+      (back || box).remove(); overlayClosed(); this.el = null;
+      if (field) { field.value = ''; if (document.activeElement === field) field.blur(); }
       if (refocus && prevFocus && document.contains(prevFocus)) try { prevFocus.focus(); } catch {}
     };
     const runItem = (it, alt = false) => {
@@ -199,7 +236,7 @@ const Palette = {
       }
       select(0);
     };
-    input.addEventListener('input', render);
+    input.addEventListener('input', render, sig);
     input.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') { e.preventDefault(); select(sel + 1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1); }
@@ -208,12 +245,12 @@ const Palette = {
       else if (e.key === 'Enter') { e.preventDefault(); runItem(shown[sel], e.shiftKey); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'Tab') e.preventDefault();
-    });
-    back.addEventListener('mousedown', e => { if (e.target === back) close(); });
-    $('#overlays').append(back);
+    }, sig);
+    $('#overlays').append(back || box);
     this.el = {back, input, close};
     render();
-    setTimeout(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 20);
+    if (field) { if (document.activeElement !== field) field.focus(); }
+    else setTimeout(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 20);
   },
   close() { if (this.el) this.el.close(); },
 };

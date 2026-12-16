@@ -1,7 +1,7 @@
 'use strict';
 // Plugins: eingebaute Zusatzfunktionen, die sich unter Einstellungen › Plugins installieren und wieder
 // entfernen lassen. Installierte erscheinen als Symbol in der Plugin-Leiste (#pluginbar) in der
-// Kopfleiste neben dem Titel; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten gibt es nur, solange sie installiert sind.
+// Kopfleiste neben dem Titel (die Befehlspalette als Suchfeld #search-box); ihre Tastenkürzel, Menüeinträge und Einstellungsseiten gibt es nur, solange sie installiert sind.
 // Es wird kein Code nachgeladen (CSP: script-src 'self'): Alle Plugins sind Teil des Programms,
 // „Installieren“ schaltet sie frei, „Entfernen“ blendet sie aus. Ihre Daten (Zugänge, Befehlsgruppen,
 // IPAM) bleiben dabei erhalten.
@@ -13,7 +13,8 @@
 //   code (KeyboardEvent.code für Strg+Umschalt+…) und keyText (Tastenkürzel-Übersicht), shortcut()? (statt
 //   run beim Kürzel), summary, features[], note?, page? ([id, Titel, Symbol]
 //   einer Einstellungsseite), run(anchor), look()? → {icon?, title?, on?, off?} (Zustand in der Leiste),
-//   actions()? → Einträge für die Befehlspalette, uninstall()? (aufräumen beim Entfernen).
+//   actions()? → Einträge für die Befehlspalette, uninstall()? (aufräumen beim Entfernen),
+//   field? (kein Symbol, sondern das Suchfeld in der Kopfleiste).
 
 const PLUGINS = [
   {
@@ -61,25 +62,9 @@ const PLUGINS = [
     },
   },
   {
-    id: 'broadcast', name: 'Mehrfacheingabe', label: 'Mehrfacheingabe', icon: 'keyboard', color: '#f2672a', default: true,
-    key: 'Strg+Umschalt+B', code: 'KeyB', keyText: 'Mehrfacheingabe ein/aus (in mehreren SSH-Tabs gleichzeitig schreiben)',
-    summary: 'In mehreren SSH-Tabs gleichzeitig schreiben.',
-    features: ['Eingaben gehen an alle angehakten SSH-Tabs (orange umrandet)',
-      'Tabs einzeln an- und abwählen', 'Startet immer ausgeschaltet'],
-    run: anchor => Broadcast.popover(anchor),
-    // Kürzel schaltet direkt um, der Knopf öffnet die Auswahl
-    shortcut: () => Broadcast.setEnabled(!Broadcast.enabled),
-    look: () => ({on: Broadcast.enabled, title: Broadcast.enabled
-      ? `Mehrfacheingabe AN – ${Broadcast.members().length} SSH-Tab(s) empfangen (Strg+Umschalt+B)`
-      : 'Mehrfacheingabe: in mehreren SSH-Tabs gleichzeitig schreiben (Strg+Umschalt+B)'}),
-    actions: () => [{label: Broadcast.enabled ? 'Mehrfacheingabe ausschalten' : 'Mehrfacheingabe einschalten', icon: 'keyboard',
-      key: 'Strg+Umschalt+B', run: () => Broadcast.setEnabled(!Broadcast.enabled)}],
-    uninstall() { if (Broadcast.enabled) Broadcast.setEnabled(false); },
-  },
-  {
-    id: 'palette', name: 'Befehlspalette', label: 'Suchen', icon: 'search', color: '#0a84ff', default: false,
+    id: 'palette', name: 'Befehlspalette', label: 'Suchen', icon: 'search', color: '#0a84ff', default: false, field: true,
     key: 'Strg+Umschalt+K', code: 'KeyK', keyText: 'Befehlspalette: Verbindungen, Tabs und Aktionen suchen',
-    summary: 'Verbindungen, offene Tabs und Aktionen per Tastatur finden und ausführen.',
+    summary: 'Suchfeld in der Kopfleiste: Verbindungen, offene Tabs und Aktionen finden und ausführen.',
     features: ['Unscharfe Suche über Namen, Hosts und Ordner', 'Aktionen und Einstellungen ohne Maus erreichen',
       'Mit „>“ nur Aktionen, mit „@“ nur Verbindungen suchen'],
     run: () => Palette.open(),
@@ -140,7 +125,8 @@ const Plugins = {
     S.settings.plugins = Object.assign({}, S.settings.plugins, {[id]: on});
     await saveSettings();
     this.apply();
-    toast(on ? `„${p.name}“ installiert${S.settings.pluginBar !== false ? ' – das Symbol steht in der Plugin-Leiste' : ''}` : `„${p.name}“ entfernt`, 3000);
+    const where = p.field ? ' – das Suchfeld steht oben in der Kopfleiste' : S.settings.pluginBar !== false ? ' – das Symbol steht in der Plugin-Leiste' : '';
+    toast(on ? `„${p.name}“ installiert${where}` : `„${p.name}“ entfernt`, 3000);
   },
   async remove(id) {
     const p = this.get(id); if (!p) return false;
@@ -178,12 +164,17 @@ const Plugins = {
   },
 
   // ----- Plugin-Leiste -----
+  // Beschriftungen neben den Symbolen; ohne eigene Wahl unter macOS aus (Werkzeugleisten dort zeigen nur Symbole)
+  labelsOn() { return S.settings.pluginLabels ?? !document.documentElement.classList.contains('look-macos'); },
+  toggleLabels() { setSetting('pluginLabels', !this.labelsOn()); this.renderBar(); },
   renderBar() {
     const bar = $('#pluginbar'); if (!bar) return;
-    const list = this.installed();
+    const list = this.installed().filter(p => !p.field);
+    const search = $('#search-box');
+    if (search) search.classList.toggle('hidden', !this.installed().some(p => p.field));
     clear(bar);
     bar.classList.toggle('hidden', !list.length || S.settings.pluginBar === false);
-    bar.classList.toggle('compact', S.settings.pluginLabels === false);
+    bar.classList.toggle('compact', !this.labelsOn());
     for (const p of list) {
       const tile = h('span', {class: 'pl-tile'});
       const b = h('button', {class: 'pl-btn flat', 'data-id': p.id, style: {'--pc': p.color},
@@ -230,16 +221,14 @@ const Plugins = {
       p.page ? {label: 'Einstellungen …', icon: 'gear', action: () => openPreferences(p.page[0])} : null,
       '-',
       {label: 'Plugins verwalten …', icon: 'puzzle', action: () => openPreferences('plugins')},
-      {label: 'Beschriftungen ' + (S.settings.pluginLabels === false ? 'anzeigen' : 'ausblenden'), icon: 'eye',
-        action: () => { setSetting('pluginLabels', S.settings.pluginLabels === false); this.renderBar(); }},
+      {label: 'Beschriftungen ' + (this.labelsOn() ? 'ausblenden' : 'anzeigen'), icon: 'eye', action: () => this.toggleLabels()},
       {label: `„${p.name}“ entfernen …`, icon: 'trash', action: () => this.remove(p.id)},
     ], {x, y});
   },
   barMenu(x, y) {
     popupMenu(null, [
       {label: 'Plugins verwalten …', icon: 'puzzle', action: () => openPreferences('plugins')},
-      {label: 'Beschriftungen ' + (S.settings.pluginLabels === false ? 'anzeigen' : 'ausblenden'), icon: 'eye',
-        action: () => { setSetting('pluginLabels', S.settings.pluginLabels === false); this.renderBar(); }},
+      {label: 'Beschriftungen ' + (this.labelsOn() ? 'ausblenden' : 'anzeigen'), icon: 'eye', action: () => this.toggleLabels()},
       {label: 'Plugin-Leiste ausblenden', icon: 'minus', action: () => {
         setSetting('pluginBar', false); this.renderBar();
         toast('Plugin-Leiste ausgeblendet – einblenden unter Einstellungen › Plugins', 4000);
@@ -283,7 +272,7 @@ function pluginsPage(rerender) {
       group('Plugin-Leiste', null,
         row('Plugin-Leiste anzeigen', 'In der Kopfleiste neben dem Titel, sobald ein Plugin installiert ist · Rechtsklick auf ein Symbol: weitere Aktionen',
           switchEl(S.settings.pluginBar !== false, v => { setSetting('pluginBar', v); Plugins.renderBar(); })),
-        row('Beschriftungen anzeigen', 'Sonst nur die Symbole. Ist das Fenster zu schmal, fallen sie von selbst weg.', switchEl(S.settings.pluginLabels !== false, v => { setSetting('pluginLabels', v); Plugins.renderBar(); }))));
+        row('Beschriftungen anzeigen', 'Sonst nur die Symbole. Ist das Fenster zu schmal, fallen sie von selbst weg.', switchEl(Plugins.labelsOn(), v => { setSetting('pluginLabels', v); Plugins.renderBar(); }))));
   }
   function card(p) {
     const on = Plugins.on(p.id);

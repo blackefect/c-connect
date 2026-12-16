@@ -253,8 +253,8 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
 
 ## Plugins (Plugin-Store) – Eigenheiten
-- Register `PLUGINS` in `ui/plugins.js` (Passwortmanager `vault`, Befehle `commands`, Mehrfacheingabe
-  `broadcast`, Befehlspalette `palette`, IPAM `ipam`, SSH-Schlüssel `sshkeys`); Zustand `S.settings.plugins = {id: bool}`
+- Register `PLUGINS` in `ui/plugins.js` (Passwortmanager `vault`, Befehle `commands`, Befehlspalette
+  `palette`, IPAM `ipam`, SSH-Schlüssel `sshkeys`); Zustand `S.settings.plugins = {id: bool}`
   (synchronisiert), fehlt ein Eintrag, gilt `default` – was es vor dem Store gab, ist vorinstalliert.
   Kein Nachladen von Code (CSP), „Installieren“ schaltet nur frei; Daten bleiben beim Entfernen.
 - Installiert = Symbol in `#pluginbar` (im `#header` zwischen `#title-box` und `.tool-group`; passt die Leiste
@@ -263,14 +263,22 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `Plugins.shortcut()`, Menüeintrag, Einstellungsseite (`page`, eingereiht über `prefsPages()` in
   settings.js; `openPreferences(id)` einer nicht installierten Seite zeigt „Plugins“), Aktionen für
   die Palette (`actions()`). Zustand der Symbole über `look()`; nach Änderungen `Plugins.refreshBar()`
-  (ersetzt die früheren Kopfleisten-Knöpfe `#vault-btn`, `#bc-btn`, `#cmd-btn` – `updateVaultButton()`,
-  `Broadcast.refresh()`, `Commands.refreshButtons()` rufen es auf). `Plugins.apply()` nach Sync bzw.
+  (ersetzt die früheren Kopfleisten-Knöpfe `#vault-btn`, `#cmd-btn` – `updateVaultButton()`,
+  `Broadcast.refresh()`, `Commands.refreshButtons()` rufen es auf). Beschriftungen: `Plugins.labelsOn()`
+  (ohne Einstellung unter macOS aus).
+- Mehrfacheingabe ist seit 2.11 **kein Plugin** mehr (Wunsch des Nutzers): `#bc-btn` in `.tool-group`,
+  sichtbar bei aktivem Terminal-Tab oder solange an (`App.updateBcBtn()`, aufgerufen von
+  `Broadcast.refresh()` und `App.updateFilesBtn()`), Kürzel Strg+Umschalt+B fest in app.js, kein
+  Abschnitt mehr in den Einstellungen. Ein alter Eintrag `plugins.broadcast` in settings.json wird ignoriert. `Plugins.apply()` nach Sync bzw.
   anderem Fenster; ruft für nicht installierte `uninstall()` (muss mehrfach aufrufbar sein).
 - Neue Funktion als Plugin: Eintrag in `PLUGINS`, Einstiegspunkte mit `Plugins.on(id)` absichern.
 - IPAM stammt aus C-Connect Homelab (`src/ipam.rs`, `ui/ipam.js`, Stile `.ipam-*`); `ipamOn()` =
   `Plugins.on('ipam')`. Daten `S.data.ipam`. Änderungen am Homelab-IPAM ggf. hierher übernehmen.
-- Befehlspalette `ui/palette.js` (Strg+Umschalt+K; nicht Strg+K, das braucht die Shell): Überlagerung
-  mit Klasse `modal-back` (sperrt die globalen Kürzel), unscharfe Suche `cpMatch()`.
+- Befehlspalette `ui/palette.js` (Strg+Umschalt+K; nicht Strg+K, das braucht die Shell), unscharfe Suche
+  `cpMatch()`. Plugin mit `field: true` = kein Symbol, sondern Suchfeld `#search-box`/`#search-field` ganz
+  rechts im `#header` (`Palette.bindField()`: Fokus/Klick/Tippen öffnet). Treffer als `.cp.cp-drop` unter
+  dem Feld (ohne `modal-back`, Schließen per Esc/Klick daneben, Listener über AbortController); ist das
+  Feld nicht sichtbar oder ein Dialog offen, wie früher als Fenster in der Mitte (`modal-back`).
 - SSH-Schlüssel (`ui/sshkeys.js`, `src/sshkeys.rs`): Bibliothek `S.data.sshKeys` (öffentliche Angaben),
   privat unter `key:lib:<id>`; Verbindung `keyMode: 'library'` + `keyRef`. Die Anmeldung damit macht
   `ssh::load_creds`/`connect` – unabhängig vom Plugin. Neue Secret-Kennungen überall mitnehmen:
@@ -286,6 +294,11 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
 
 ## Design-Vorgaben des Nutzers
 - Look wie Royal TSX unter macOS: keine Fenster-Titelleiste, die Kopfleiste zieht das Fenster.
+- macOS soll wie aktuelle Mac-Programme aussehen (seit 2.11, Block „macOS: näher am aktuellen macOS“
+  am Ende von style.css, nur `:root.look-macos`): schwebende Seitenleiste (8 px Rand, Radius 16,
+  `#side-head` 36 px hoch, damit Ampel und Knöpfe auf einer Linie liegen), Werkzeugleiste in der Farbe
+  des Inhalts, Knopfgruppen als „Glas“-Kapseln (`--glass`), einfarbige Plugin-Symbole, Tabs als
+  Segmentleiste. Der Ampel-Platzhalter `#wc-left` nur bei ausgeblendeter Seitenleiste.
   Unter macOS echte Ampelknöpfe; unter Linux **keine** Ampel, sondern Fensterknöpfe rechts im
   GTK-Stil; unter Windows Fluent-Stil (`:root.look-windows`, Test mit `VM_LOOK=windows`).
 - Schlanke geometrische Icons, farbige Symbolkacheln im Baum.
