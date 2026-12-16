@@ -21,7 +21,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 - `src/` – Rust-Kern (Tauri-Befehle in `main.rs`; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
   `secrets.rs` = Schlüsselbund/Tresor, `store.rs` = Konfiguration, `sync.rs`, `external.rs`, `web.rs`,
   `shell.rs` = lokale Shell über portable-pty, nutzt die SSH-Ereignisse und `ssh_input/_resize/_close`,
-  `ipam.rs` = Netzscan des Plugins IPAM)
+  `ipam.rs` = Netzscan des Plugins IPAM, `sshkeys.rs` = Schlüssel und known_hosts des Plugins SSH-Schlüssel)
 - `ui/` – Oberfläche in reinem HTML/JS (kein Bundler), wird **in das Programm eingebettet** –
   nach UI-Änderungen neu bauen.
 - `remote/` – Hilfsprogramm `vm-remote` (RDP über IronRDP, VNC), eigener Cargo-Workspace,
@@ -254,7 +254,7 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
 
 ## Plugins (Plugin-Store) – Eigenheiten
 - Register `PLUGINS` in `ui/plugins.js` (Passwortmanager `vault`, Befehle `commands`, Mehrfacheingabe
-  `broadcast`, Befehlspalette `palette`, IPAM `ipam`); Zustand `S.settings.plugins = {id: bool}`
+  `broadcast`, Befehlspalette `palette`, IPAM `ipam`, SSH-Schlüssel `sshkeys`); Zustand `S.settings.plugins = {id: bool}`
   (synchronisiert), fehlt ein Eintrag, gilt `default` – was es vor dem Store gab, ist vorinstalliert.
   Kein Nachladen von Code (CSP), „Installieren“ schaltet nur frei; Daten bleiben beim Entfernen.
 - Installiert = Symbol in `#pluginbar` (unter `#header`), Kürzel Strg+Umschalt+`code` über
@@ -269,6 +269,16 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `Plugins.on('ipam')`. Daten `S.data.ipam`. Änderungen am Homelab-IPAM ggf. hierher übernehmen.
 - Befehlspalette `ui/palette.js` (Strg+Umschalt+K; nicht Strg+K, das braucht die Shell): Überlagerung
   mit Klasse `modal-back` (sperrt die globalen Kürzel), unscharfe Suche `cpMatch()`.
+- SSH-Schlüssel (`ui/sshkeys.js`, `src/sshkeys.rs`): Bibliothek `S.data.sshKeys` (öffentliche Angaben),
+  privat unter `key:lib:<id>`; Verbindung `keyMode: 'library'` + `keyRef`. Die Anmeldung damit macht
+  `ssh::load_creds`/`connect` – unabhängig vom Plugin. Neue Secret-Kennungen überall mitnehmen:
+  `store_switch`, `export_config`, `import_file` (über `library_keys_of()` in main.rs), Waisen-Erkennung
+  in vault.js (`known`), Import-Zusammenführung in dialogs.js – sonst gehen Schlüssel beim Wechsel
+  Schlüsselbund ↔ Tresor verloren oder werden als „ohne Verbindung“ gelöscht. `keyRef` steht in den
+  Ausschlusslisten des Verbindungsdialogs (sonst überlebt ein alter Verweis den Moduswechsel).
+  Verwaltungsseite = Einstellungen › SSH-Schlüssel (`.page.flush`, Liste wie bei Befehle). Listen holen
+  Knoten bei jedem Aufbau frisch (`sshKeyHosts()`), weil Dialoge und Sync Knoten ersetzen.
+  Rechenintensives (RSA, bcrypt) läuft per `blocking()` in main.rs.
 - UI-Prüfung: Kürzel im Test an `document.body` schicken, nicht an `document` (Kürzel-Handler ruft
   `e.target.closest`).
 

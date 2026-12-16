@@ -19,7 +19,7 @@ Einzelne Funktionen lassen sich unter **Einstellungen › Plugins** (auch Menü 
 installieren und wieder entfernen. Installierte Plugins erscheinen als farbiges Symbol in der
 **Plugin-Leiste** unter der Kopfleiste; ihre Tastenkürzel, Menüeinträge und Einstellungsseiten
 gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus – seine Daten
-(Zugänge, Befehlsgruppen, IPAM) bleiben erhalten und sind nach erneutem Installieren wieder da.
+(Zugänge, Befehlsgruppen, IPAM, SSH-Schlüssel) bleiben erhalten und sind nach erneutem Installieren wieder da.
 
 | Plugin | Symbol | Kürzel | Vorinstalliert |
 |---|---|---|---|
@@ -28,6 +28,7 @@ gibt es nur, solange sie installiert sind. Entfernen blendet ein Plugin nur aus 
 | Mehrfacheingabe | Mehrfacheingabe (hervorgehoben, solange an) | Strg+Umschalt+B | ja |
 | Befehlspalette | Suchen | Strg+Umschalt+K | nein |
 | IPAM | IPAM | Strg+Umschalt+I | nein |
+| SSH-Schlüssel | Schlüssel | Strg+Umschalt+S | nein |
 
 Was es vor dem Plugin-Store schon gab, ist vorinstalliert, damit nach einem Update nichts fehlt.
 Ohne Passwortmanager funktionieren gespeicherte Passwörter weiter, es fehlt nur die Verwaltung.
@@ -84,6 +85,44 @@ Vorgaben für den Netzscan.
 
 Die IPAM-Daten stehen in `connections.json` unter `ipam` und reisen über Export und Sync-Datei mit –
 auch wenn das Plugin nicht installiert ist (dann bleiben sie unberührt).
+
+## SSH-Schlüssel verwalten
+
+Plugin **SSH-Schlüssel**: das Symbol *Schlüssel* in der Plugin-Leiste (auch Strg+Umschalt+S oder
+Menü) öffnet **Einstellungen › SSH-Schlüssel**. Links stehen alle Schlüssel, die C-Connect findet,
+rechts die Angaben und Aktionen zum gewählten.
+
+- **Bibliothek:** eigene Schlüssel, einmal angelegt und in beliebig vielen Verbindungen genutzt.
+  **Neuer Schlüssel** erzeugt Ed25519 (empfohlen), ECDSA (P-256/-384/-521) oder RSA (2048–4096), auf
+  Wunsch mit Passphrase; **Importieren** übernimmt eine Datei oder eingefügten Text (OpenSSH, PEM,
+  PKCS#8). Bei einem Schlüssel mit Passphrase wählt man, ob sie bleibt (C-Connect fragt beim
+  Verbinden) oder entfernt wird (der Speicher für Zugangsdaten ist selbst verschlüsselt). Je
+  Schlüssel: Typ, Fingerabdruck (SHA-256), Kommentar, Passphrase festlegen/ändern/entfernen,
+  öffentlichen Schlüssel kopieren, **Auf Server übertragen** (mehrere Verbindungen auf einmal, wie
+  `ssh-copy-id`, danach auf Wunsch gleich zugewiesen), **Als Datei speichern** (Rechte 600, dazu `.pub`,
+  optional mit Passphrase für die Datei) und die Liste **Verbindungen** mit Häkchen: angehakte
+  melden sich mit diesem Schlüssel an. Schwache Schlüssel (RSA unter 2048 Bit, DSA) sind markiert.
+- **Dateien in ~/.ssh:** die vorhandenen Schlüsseldateien – kopieren, übertragen, in die Bibliothek
+  übernehmen oder Verbindungen zuweisen (Anmeldung „Schlüsseldatei“).
+- **Eingebettet:** Schlüssel, die in einzelnen Verbindungen oder Zugängen stecken, nach Fingerabdruck
+  zusammengefasst. **In die Bibliothek verschieben** macht daraus einen Bibliotheksschlüssel; alle
+  Verbindungen mit diesem Schlüssel nutzen dann ihn.
+- **SSH-Agent:** Schlüssel des System-Agenten und des Bitwarden-Agenten (kopieren, übertragen).
+- **Bekannte Hosts:** die Einträge in `~/.ssh/known_hosts`. Die Suche nach Host oder IP (auch
+  `host:port`) findet auch gehashte Einträge; Einträge lassen sich einzeln oder alle Treffer entfernen
+  (die alte Fassung bleibt als `known_hosts.old`). Nötig, wenn ein Server neu aufgesetzt wurde und
+  C-Connect vor einem geänderten Host-Schlüssel warnt. Schneller: Rechtsklick auf die Verbindung im
+  Baum › *Host-Schlüssel vergessen …*.
+
+Im Verbindungsdialog gibt es mit dem Plugin die Anmeldung **Aus der Schlüsselverwaltung** (Auswahl,
+*Neu …*, *Importieren …*); *Erzeugen und übertragen …* legt den neuen Schlüssel dann in der Bibliothek
+an. Die Übersicht einer Verbindung nennt den genutzten Schlüssel.
+
+Die Liste der Schlüssel (Name, Typ, Fingerabdruck, öffentlicher Schlüssel) steht in `connections.json`
+unter `sshKeys` und reist mit Export und Sync-Datei; die privaten Schlüssel liegen im Speicher für
+Zugangsdaten (`key:lib:<id>`) – mit dem eigenen Tresor reisen sie verschlüsselt mit, mit dem
+System-Schlüsselbund nicht (dann steht „Privater Schlüssel fehlt hier“). Verbindungen melden sich auch
+ohne installiertes Plugin weiter mit ihrem Schlüssel an.
 
 ## Tabs ziehen und in eigene Fenster lösen
 
@@ -148,8 +187,9 @@ Terminal-Darstellung wie SSH (je Verbindung einstellbar) und Mehrfacheingabe.
 Im Verbindungsdialog (SSH/SFTP, Abschnitt *SSH-Schlüssel*):
 
 * Bei Anmeldung *Keiner*: **Erzeugen und übertragen …** erzeugt einen Ed25519-Schlüssel,
-  stellt die Verbindung auf *Eingebettet* um und trägt den öffentlichen Schlüssel auf dem Server ein.
-* Bei *Eingebettet*, *Schlüsseldatei* und *Bitwarden*: **Auf den Server übertragen …** – wie
+  stellt die Verbindung auf *Eingebettet* (mit Plugin SSH-Schlüssel: *Aus der Schlüsselverwaltung*)
+  um und trägt den öffentlichen Schlüssel auf dem Server ein.
+* Bei *Eingebettet*, *Aus der Schlüsselverwaltung*, *Schlüsseldatei* und *Bitwarden*: **Auf den Server übertragen …** – wie
   `ssh-copy-id`. Nach *Neu erzeugen* bietet auch das Fenster mit dem öffentlichen Schlüssel das Übertragen an.
 * Angemeldet wird dafür einmal per Agent bzw. Passwort (gespeichert, im Dialog eingegeben oder
   abgefragt). Der Schlüssel landet in `~/.ssh/authorized_keys` (Rechte 700/600, SELinux-Kontext

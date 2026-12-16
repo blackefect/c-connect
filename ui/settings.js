@@ -35,9 +35,9 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
     const keep = p === current ? body.scrollTop : 0;      // dieselbe Seite neu aufbauen: Position halten
     current = p;
     clear(nav).append(...pages.map(([k, l, i]) => h('button', {class: k === p ? 'active' : '', onclick: () => show(k)}, ico(i), h('span', {}, l))));
-    body.classList.toggle('flush', p === 'cmds');   // Befehlsgruppen: eigene Aufteilung (Liste | Bearbeiten) über die volle Breite
+    body.classList.toggle('flush', p === 'cmds' || p === 'sshkeys');   // Befehlsgruppen, SSH-Schlüssel: eigene Aufteilung (Liste | Bearbeiten) über die volle Breite
     clear(body).append({look: pageLook, conns: pageConns, creds: pageCreds, plugins: () => pluginsPage(to => show(to)),
-      cmds: () => cmdGroupsPage(), ipam: () => ipamSettingsPage(() => show('ipam'), () => m.close()),
+      cmds: () => cmdGroupsPage(), sshkeys: () => sshKeysPage(), ipam: () => ipamSettingsPage(() => show('ipam'), () => m.close()),
       data: pageData, sync: () => syncPage(to => show(to || 'sync'))}[p]());
     body.scrollTop = keep;
   }

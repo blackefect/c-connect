@@ -866,3 +866,31 @@ body.immersive #pluginbar { display: none !important; }
 .cp-foot kbd { margin-left: 0; }
 :root.look-windows .cp { border-radius: 8px; }
 :root.look-windows .cp-item { border-radius: 4px; }
+
+/* ---------- Plugin „SSH-Schlüssel“ (Einstellungen › SSH-Schlüssel) ---------- */
+.sk-sec { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); padding: 10px 10px 3px; }
+.sk-sec:first-child { padding-top: 2px; }
+.sk-empty { padding: 2px 10px 6px; }
+.sk-list .cmd-item .t { display: flex; align-items: center; gap: 6px; }
+.sk-dot { width: 7px; height: 7px; border-radius: 50%; background: #f29900; flex: none; }
+.sk-val { font-size: 12px; color: var(--dim); text-align: right; overflow-wrap: anywhere; }
+.sk-fp { font-size: 11.5px; color: var(--dim); user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; text-align: right; }
+.sk-badge { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 9px; vertical-align: 1px;
+  color: var(--dim); box-shadow: inset 0 0 0 1px var(--border); }
+.sk-badge.warn { color: #b86e00; box-shadow: inset 0 0 0 1px color-mix(in srgb, #f29900 55%, transparent); background: color-mix(in srgb, #f29900 10%, transparent); }
+.sk-pub { resize: none; font-size: 11.5px; line-height: 1.35; word-break: break-all; }
+.sk-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sk-btns button { display: inline-flex; align-items: center; gap: 5px; }
+.sk-btns svg.i { width: 13px; height: 13px; }
+.sk-warn { display: flex; gap: 10px; align-items: flex-start; margin: -8px 0 20px; padding: 10px 14px; border-radius: var(--r-l); font-size: 12px;
+  background: color-mix(in srgb, #f29900 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #f29900 40%, transparent); }
+.sk-warn > .i { width: 18px; height: 18px; flex: none; color: #c88800; }
+.sk-file { overflow-wrap: anywhere; text-align: right; }
+.sk-hosts-pick { max-height: 300px; }
+:root.look-windows .sk-badge { border-radius: 4px; }
+.sk-pick { display: flex; gap: 6px; align-items: center; }
+.sk-pick select { flex: 1; min-width: 0; max-width: none; }
+/* Listen der Verwaltungsseiten (Befehle, SSH-Schlüssel) unter Windows: keine Knopfoptik, Auswahl wie in der Fluent-Navigation */
+:root.look-windows .cmd-item { background: transparent; box-shadow: none; min-height: 0; padding: 6px 10px; border-radius: 4px; }
+:root.look-windows .cmd-item:hover { background: var(--hover); }
+:root.look-windows .cmd-item.active { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }

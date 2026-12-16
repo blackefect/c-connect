@@ -220,7 +220,8 @@ async function openVaultManager() {
       if (isVault) {
         const ids = new Set(await withUnlock(() => invoke('vault_entries')));
         entries = conns.map(c => ({conn: c, pw: ids.has(c.id), key: ids.has('key:' + c.id)}));
-        const known = new Set([...conns.flatMap(c => [c.id, 'key:' + c.id]), ...credentials().flatMap(c => ['cred:' + c.id, 'key:cred:' + c.id])]);
+        const known = new Set([...conns.flatMap(c => [c.id, 'key:' + c.id]), ...credentials().flatMap(c => ['cred:' + c.id, 'key:cred:' + c.id]),
+          ...sshKeys().map(k => 'key:lib:' + k.id)]);   // Schlüsselverwaltung (auch ohne installiertes Plugin)
         credState = Object.fromEntries(credentials().map(c => [c.id, {pw: ids.has('cred:' + c.id), key: ids.has('key:cred:' + c.id)}]));
         orphans = [...ids].filter(id => !known.has(id));
       } else {

@@ -330,7 +330,20 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
     row('Startordner', null, shellDir, shellBrowse));
 
   // --- SSH-Schlüssel ---
-  const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
+  // „Aus der Schlüsselverwaltung“ nur mit Plugin „SSH-Schlüssel“ (oder wenn die Verbindung es schon nutzt)
+  const libOn = Plugins.on('sshkeys') || d.keyMode === 'library';
+  const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ...(libOn ? [['library', 'Aus der Schlüsselverwaltung']] : []), ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
+  const libSel = h('select', {onchange: () => updatePushRow()});
+  function fillLibSel(sel) {
+    clear(libSel).append(h('option', {value: ''}, sshKeys().length ? 'Schlüssel wählen …' : 'Noch keine Schlüssel – „Neu …“ oder „Importieren …“'),
+      ...sshKeys().map(k => h('option', {value: k.id, selected: k.id === sel}, `${k.name} · ${k.label || 'Schlüssel'}`)));
+    if (sel && !sshKeyById(sel)) libSel.append(h('option', {value: sel, selected: true}, 'Gelöschter Schlüssel'));
+  }
+  fillLibSel(d.keyMode === 'library' ? d.keyRef : '');
+  const libNew = h('button', {onclick: async () => { const k = await sshKeyNewDialog({name: label()}); if (k) { fillLibSel(k.id); updatePushRow(); } }}, 'Neu …');
+  const libImp = h('button', {onclick: async () => { const k = await sshKeyImportDialog(); if (k) { fillLibSel(k.id); updatePushRow(); } }}, 'Importieren …');
+  const libRow = h('div', {class: 'row stack'}, h('div', {class: 'dim small'}, 'Schlüssel aus der Schlüsselverwaltung'),
+    h('div', {class: 'sk-pick'}, libSel, libNew, libImp));
   const keyFile = h('input', {value: d.key || '', placeholder: '~/.ssh/id_ed25519'});
   const browse = h('button', {onclick: async () => { const f = await dlg.open({multiple: false, defaultPath: '~/.ssh'}); if (f) keyFile.value = f; }}, 'Durchsuchen …');
   const keyFileRow = row('Schlüsseldatei', null, keyFile, browse);
@@ -349,7 +362,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
   const newKeyBtn = h('button', {onclick: () => newKeyAndPush()}, ico('key'), ' Erzeugen und übertragen …');
   const newKeyRow = row('Neuer Schlüssel für diesen Host', 'Erzeugt einen Ed25519-Schlüssel (eingebettet) und trägt ihn auf dem Server ein', newKeyBtn);
   const keysGroup = h('div', {class: 'group'}, h('h3', {}, 'SSH-Schlüssel'), h('p', {class: 'desc', id: 'keydesc'}),
-    h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), newKeyRow, keyFileRow, keyStatus, keyActions, bwStatus, bwRow, pushRow));
+    h('div', {class: 'rows'}, row('Anmeldung', null, keyMode), newKeyRow, libRow, keyFileRow, keyStatus, keyActions, bwStatus, bwRow, pushRow));
 
   // --- SSH-Algorithmen je Verbindung (z. B. für ältere Geräte) ---
   const ALGO_CATS = [['kex', 'Schlüsselaustausch (KEX)'], ['hostKey', 'Host-Schlüssel'], ['cipher', 'Verschlüsselung'], ['mac', 'Integrität (MAC)']];
@@ -421,9 +434,18 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
       return info;
     } catch (e) { alertBox('Fehler', String(e)); return null; }
   }
-  // Bei „Keiner“: Schlüssel erzeugen, auf eingebettet umstellen und gleich übertragen
+  // Bei „Keiner“: Schlüssel erzeugen, auf eingebettet bzw. (mit Plugin „SSH-Schlüssel“) auf die
+  // Schlüsselverwaltung umstellen und gleich übertragen
   async function newKeyAndPush() {
     if (!hostForPush()) return;
+    if (Plugins.on('sshkeys')) {
+      const k = await sshKeyNewDialog({name: label()});
+      if (!k) return;
+      if (!keyMode.querySelector('option[value="library"]')) keyMode.append(h('option', {value: 'library'}, 'Aus der Schlüsselverwaltung'));
+      fillLibSel(k.id); keyMode.value = 'library'; update();
+      await pushKey(k.public);
+      return;
+    }
     keyMode.value = 'embedded'; update();
     const info = await genKey(false);
     if (info && info.public) await pushKey(info.public);
@@ -439,6 +461,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
   function pushSource() {
     const m = keyMode.value;
     if (m === 'embedded') return keyInfo.has && keyInfo.public ? {publicKey: keyInfo.public} : null;
+    if (m === 'library') { const k = sshKeyById(libSel.value); return k && k.public ? {publicKey: k.public} : null; }
     if (m === 'file') return keyFile.value.trim() ? {keyFile: keyFile.value.trim()} : null;
     if (m === 'bitwarden') return bwSelected ? {publicKey: bwSelected} : null;
     return null;
@@ -450,6 +473,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
     pushBtn.disabled = !src;
     pushRow.querySelector('.s').textContent = src ? 'Trägt den öffentlichen Schlüssel in ~/.ssh/authorized_keys ein – einmalig mit Passwort anmelden'
       : m === 'embedded' ? 'Zuerst einen Schlüssel erzeugen, importieren oder einfügen'
+      : m === 'library' ? 'Zuerst einen Schlüssel wählen'
       : m === 'file' ? 'Zuerst eine Schlüsseldatei angeben' : 'Zuerst einen Schlüssel aus Bitwarden auswählen';
   }
   async function pushKey(publicKey) {
@@ -576,6 +600,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
     user.placeholder = ['ssh', 'sftp'].includes(k) ? 'Leer = beim Verbinden abfragen' : '';
     const m = keyMode.value;
     keyFileRow.classList.toggle('hidden', m !== 'file');
+    libRow.classList.toggle('hidden', m !== 'library');
     keyStatus.classList.toggle('hidden', m !== 'embedded'); keyActions.classList.toggle('hidden', m !== 'embedded');
     bwStatus.classList.toggle('hidden', m !== 'bitwarden'); bwRow.classList.toggle('hidden', m !== 'bitwarden');
     pwRow.querySelector('.t').textContent = ['file', 'embedded'].includes(m) && ['ssh', 'sftp'].includes(k) ? 'Passwort / Passphrase' : 'Passwort';
@@ -584,6 +609,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
       file: 'Eine Schlüsseldatei auf diesem Rechner, z. B. ~/.ssh/id_ed25519.',
       embedded: 'Der Schlüssel liegt verschlüsselt im Speicher für Zugangsdaten und wandert beim Export mit (nur verschlüsselt).',
       bitwarden: 'Der private Schlüssel bleibt in deinem Bitwarden-Tresor. Die Bitwarden-Desktop-App muss laufen und entsperrt sein.',
+      library: 'Ein Schlüssel aus der Schlüsselverwaltung (Einstellungen › SSH-Schlüssel). Er lässt sich mehreren Verbindungen zuweisen; hat er eine Passphrase, fragt C-Connect beim Verbinden danach.',
     }[m];
     if (m === 'embedded') refreshKey();
     if (m === 'bitwarden') refreshBitwarden();
@@ -643,7 +669,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
       if (color) result.color = color;
       Object.assign(result, termValues());
       if (cmdPicker.values().length) result.cmdGroups = cmdPicker.values();
-      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
+      for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'command', 'cwd', 'host', 'port', 'user', 'key', 'agentKey', 'keyRef', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
       try { await onSave(result, '', false); }
       catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
       return;
@@ -671,6 +697,10 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
       result.keyMode = keyMode.value;
       if (keyMode.value === 'file') result.key = keyFile.value.trim();
       if (keyMode.value === 'bitwarden' && bwSelected) result.agentKey = bwSelected;
+      if (keyMode.value === 'library') {
+        if (!libSel.value) { libSel.classList.add('error'); toast('Bitte einen Schlüssel aus der Schlüsselverwaltung wählen'); return false; }
+        result.keyRef = libSel.value;
+      }
       const algos = algoValues();
       if (!algos) return false;
       if (Object.keys(algos).length) result.sshAlgos = algos;
@@ -683,7 +713,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
     if (k === 'web' && d.tlsCert && sameWebHost(d.host || '', hv)) result.tlsCert = d.tlsCert;
     if (k === 'rdp' && d.rdpCert && d.type === 'rdp' && d.host === hv && (+d.port || DEFAULT_PORTS.rdp) === p) result.rdpCert = d.rdpCert;
     // unbekannte Felder (z. B. aus der Windows/Mac-Version) behalten
-    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
+    for (const [key, v] of Object.entries(d)) if (!(key in result) && !['icon', 'color', 'key', 'agentKey', 'keyRef', 'domain', 'keyMode', 'tlsCert', 'rdpCert', 'sftpPanel', 'sshAlgos', 'cred', 'webCred', 'command', 'cwd', 'cmdGroups', ...TERM_KEYS].includes(key)) result[key] = v;
     const ownLogin = k !== 'web' && !currentCred() && credValue !== 'none';
     // „Keine Zugangsdaten“: ein bisher gespeichertes eigenes Passwort entfernen
     const dropPw = credValue === 'none' && hasPw;
@@ -716,6 +746,9 @@ async function importConfig() {
     const have = new Set(credentials().map(c => c.id));
     const newCreds = (res.data.credentials || []).filter(c => c && c.id && !have.has(c.id));
     if (newCreds.length) S.data.credentials = [...credentials(), ...newCreds];
+    const haveK = new Set(sshKeys().map(k => k.id));
+    const newKeys = (res.data.sshKeys || []).filter(k => k && k.id && !haveK.has(k.id));
+    if (newKeys.length) S.data.sshKeys = [...sshKeys(), ...newKeys].sort((a, b) => a.name.localeCompare(b.name, 'de'));
     const haveF = new Set(credFolders().map(f => f.id));
     const newFolders = (res.data.credFolders || []).filter(f => f && f.id && !haveF.has(f.id));
     if (newFolders.length) S.data.credFolders = [...credFolders(), ...newFolders];

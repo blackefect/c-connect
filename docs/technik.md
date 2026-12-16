@@ -19,9 +19,18 @@ Dateiformate sind **kompatibel** mit der bisherigen Version: `connections.json`,
 **Plugins** (`ui/plugins.js`) sind eingebaute Module, die sich ein- und ausschalten lassen; es wird
 kein Code nachgeladen. Welche installiert sind, steht in `settings.json` unter `plugins`
 (`{"ipam": true, …}`; fehlt ein Eintrag, gilt die Vorgabe des Plugins). Ihre Daten liegen
-unabhängig davon in `connections.json` (`cmdGroups`, `ipam`) bzw. im Tresor. Das IPAM stammt aus
+unabhängig davon in `connections.json` (`cmdGroups`, `ipam`, `sshKeys`) bzw. im Tresor. Das IPAM stammt aus
 C-Connect Homelab (`src/ipam.rs`, `ui/ipam.js`); der Netzscan nutzt TCP-Verbindungsversuche und
 das `ping` des Systems, braucht also keine Administratorrechte.
+
+**SSH-Schlüssel** (Plugin, `src/sshkeys.rs`, `ui/sshkeys.js`): Schlüssel der Bibliothek werden im
+Programmkern erzeugt (russh/ssh-key, Zufall aus dem System) und immer im OpenSSH-Format unter
+`key:lib:<id>` im Speicher für Zugangsdaten abgelegt; die Oberfläche bekommt nur öffentliche Angaben.
+Verbindungen verweisen mit `keyMode: "library"` und `keyRef` darauf. Ist ein Schlüssel verschlüsselt,
+versucht die Anmeldung zuerst das gespeicherte Passwort der Verbindung als Passphrase und fragt sonst
+nach (gilt für alle Schlüsselarten). Die Suche in `known_hosts` vergleicht gehashte Einträge
+(`|1|Salz|HMAC-SHA1`) wie OpenSSH; beim Entfernen prüft der Kern Zeilennummer und Inhalt und legt die
+alte Datei als `known_hosts.old` ab.
 
 **Neuer Name ab 2.6.0:** Programm `c-connect`, App `C-Connect.app`, Pakete `c-connect` bzw.
 `C-Connect_<Version>_…`. Bewusst unverändert bleiben alles, woran gespeicherte Daten hängen:

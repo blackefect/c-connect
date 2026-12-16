@@ -87,6 +87,28 @@ const PLUGINS = [
     actions: () => [],   // nicht sich selbst anbieten
   },
   {
+    id: 'sshkeys', name: 'SSH-Schlüssel', label: 'Schlüssel', icon: 'sshkey', color: '#af52de', default: false,
+    key: 'Strg+Umschalt+S', code: 'KeyS', keyText: 'SSH-Schlüssel verwalten',
+    summary: 'SSH-Schlüssel erzeugen, importieren, auf Server übertragen und Verbindungen zuweisen.',
+    features: ['Schlüsselbibliothek: Ed25519, ECDSA und RSA erzeugen oder vorhandene importieren, Passphrase ändern',
+      'Öffentlichen Schlüssel kopieren und auf mehrere Server zugleich übertragen (wie ssh-copy-id)',
+      'Ein Schlüssel für beliebig viele Verbindungen; Übersicht über ~/.ssh, eingebettete und Agent-Schlüssel',
+      'Bekannte Hosts (known_hosts) durchsuchen, auch gehashte, und veraltete Host-Schlüssel entfernen'],
+    note: 'Die privaten Schlüssel liegen im Speicher für Zugangsdaten; Verbindungen melden sich auch ohne das Plugin weiter damit an.',
+    page: ['sshkeys', 'SSH-Schlüssel', 'sshkey'],
+    run: () => openPreferences('sshkeys'),
+    look() {
+      const n = sshKeys().length;
+      return {title: `SSH-Schlüssel verwalten${n ? ` – ${n} in der Bibliothek` : ''} (Strg+Umschalt+S)`};
+    },
+    actions: () => [
+      {label: 'SSH-Schlüssel verwalten', icon: 'sshkey', key: 'Strg+Umschalt+S', run: () => openPreferences('sshkeys')},
+      {label: 'Neuer SSH-Schlüssel', icon: 'plus', run: () => sshKeyNewDialog()},
+      ...sshKeys().filter(k => k.public).map(k => ({label: `Öffentlichen Schlüssel kopieren: ${k.name}`, sub: `${k.label || 'Schlüssel'} · ${k.fingerprint}`,
+        icon: 'copy', run: () => SshKeys.copyPublic(k.public)})),
+    ],
+  },
+  {
     id: 'ipam', name: 'IPAM', label: 'IPAM', icon: 'network', color: '#30b35a', default: false,
     key: 'Strg+Umschalt+I', code: 'KeyI', keyText: 'IPAM öffnen',
     summary: 'Netze, VLANs und IP-Adressen verwalten und Netze nach Geräten durchsuchen.',

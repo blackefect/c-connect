@@ -301,7 +301,15 @@ pub fn secret_base(conn: &Value) -> String {
 pub async fn load_creds(state: &AppState, conn: &Value) -> Result<Creds, String> {
     let id = secret_base(conn);
     let password = state.secrets.get(&id).await?;
-    let key_text = if s(conn, "keyMode") == "embedded" { state.secrets.get(&key_name(&id)).await? } else { None };
+    let key_text = match s(conn, "keyMode") {
+        "embedded" => state.secrets.get(&key_name(&id)).await?,
+        // Schlüssel aus der Schlüsselverwaltung (Plugin „SSH-Schlüssel“)
+        "library" => match conn.get("keyRef").and_then(|v| v.as_str()).filter(|r| !r.is_empty()) {
+            Some(r) => state.secrets.get(&crate::sshkeys::lib_secret(r)).await?,
+            None => None,
+        },
+        _ => None,
+    };
     Ok(Creds { password, key_text })
 }
 
@@ -347,7 +355,7 @@ pub async fn connect(
     // Der Benutzer gilt dann für alle Versuche dieser Verbindung (OpenSSH trennt beim Wechsel).
     let mut asked_pw: Option<String> = None;
     if ask_user {
-        let need_pw = mode != "file" && mode != "embedded" && creds.password.is_none();
+        let need_pw = !key_mode(&mode) && creds.password.is_none();
         let _ = events.send(SshEvent::NeedLogin {
             prompt: format!("Anmeldung an {host}"), user: user.clone(), password: need_pw,
         });
@@ -372,16 +380,24 @@ pub async fn connect(
             Some(std::fs::read_to_string(&path).map_err(|e| format!("Schlüsseldatei {}: {e}", path.display()))?)
         }
         "embedded" => Some(creds.key_text.take().ok_or("Für diese Verbindung ist kein SSH-Schlüssel gespeichert.")?),
+        "library" => Some(creds.key_text.take().ok_or("Der SSH-Schlüssel dieser Verbindung fehlt in der Schlüsselverwaltung \
+            (gelöscht oder auf diesem Rechner nicht vorhanden). Unter Verbindung bearbeiten › SSH-Schlüssel einen anderen wählen.")?),
         _ => None,
     };
     if let Some(text) = key_text {
-        let mut pass = creds.password.clone();
-        if key_is_encrypted(&text) && pass.is_none() {
-            let _ = events.send(SshEvent::NeedPassword { prompt: "Passphrase für den SSH-Schlüssel".into() });
-            pass = ask(&state.pending, tab, "password").await.as_str().map(|s| s.to_string());
+        // Passphrase: zuerst das gespeicherte Passwort versuchen, sonst (oder wenn es nicht passt) nachfragen
+        let stored = creds.password.clone().filter(|_| key_is_encrypted(&text));
+        let mut key = stored.as_deref().and_then(|p| keys::decode_secret_key(&text, Some(p)).ok());
+        if key.is_none() {
+            let mut pass = None;
+            if key_is_encrypted(&text) {
+                let _ = events.send(SshEvent::NeedPassword { prompt: "Passphrase für den SSH-Schlüssel".into() });
+                pass = ask(&state.pending, tab, "password").await.as_str().map(|s| s.to_string());
+            }
+            key = Some(keys::decode_secret_key(&text, pass.as_deref())
+                .map_err(|e| format!("Schlüssel nicht lesbar (Passphrase falsch?): {e}"))?);
         }
-        let key = keys::decode_secret_key(&text, pass.as_deref())
-            .map_err(|e| format!("Schlüssel nicht lesbar (Passphrase falsch?): {e}"))?;
+        let key = key.unwrap();
         let hash = rsa_hash(&h, key.algorithm().is_rsa()).await;
         let r = h.authenticate_publickey(&user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
             .await.map_err(|e| e.to_string())?;
@@ -403,7 +419,7 @@ pub async fn connect(
         }
     }
     // 3. Passwort (gespeichert, sonst nachfragen)
-    if !ok && mode != "file" && mode != "embedded" {
+    if !ok && !key_mode(&mode) {
         let first = creds.password.as_deref().or(asked_pw.as_deref());
         if let Some(pw) = first {
             ok = try_password(&mut h, &user, pw).await?;
@@ -427,6 +443,11 @@ pub async fn connect(
         return Err(format!("Anmeldung als {user} fehlgeschlagen."));
     }
     Ok(h)
+}
+
+/// Anmeldearten mit eigenem Schlüssel (ohne Agent und ohne Rückfall auf das Passwort)
+fn key_mode(mode: &str) -> bool {
+    matches!(mode, "file" | "embedded" | "library")
 }
 
 fn expand_home(p: &str) -> PathBuf {

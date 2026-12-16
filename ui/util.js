@@ -157,6 +157,7 @@ const UI_ICONS = {   // schlichte Linien-Icons im Stil der macOS-SF-Symbols
   puzzle: '<path d="M4 7.5h4.5a2.2 2.2 0 1 1 4 0H17V12a2.2 2.2 0 1 1 0 4v4.5H4z"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  sshkey: '<rect x="2.5" y="7.5" width="9" height="9" rx="2"/><path d="M5.25 10.25L7 12l-1.75 1.75M11.5 12h10M18 12v3M21 12v2.5"/>',
   network: SVG_ICONS.network,
 };
 function ico(name) {
@@ -355,6 +356,10 @@ function sameWebHost(a, b) {
 // Verbindung: cred = undefined/'inherit' (vom Ordner erben, sonst eigene Angaben) | 'own'
 // | 'none' (keine Zugangsdaten: nichts erben, kein Passwort – z. B. nur SSH-Schlüssel) | <id>.
 function credentials() { return (S.data && S.data.credentials) || []; }
+// Schlüsselverwaltung (Plugin „SSH-Schlüssel“, ui/sshkeys.js): S.data.sshKeys, privater Schlüssel unter
+// „key:lib:<id>“; Verbindungen mit keyMode 'library' und keyRef = <id>. Daten bleiben ohne Plugin erhalten.
+function sshKeys() { return (S.data && S.data.sshKeys) || []; }
+function sshKeyById(id) { return id ? sshKeys().find(k => k.id === id) || null : null; }
 function credById(id) { return credentials().find(c => c.id === id) || null; }
 // Ordner im Passworttresor (nur zur Ordnung der Zugänge, ohne Einfluss auf die Vererbung):
 // S.data.credFolders = [{id, name, parent?}], am Zugang das Feld folder = <Ordner-ID> (leer = oberste Ebene).

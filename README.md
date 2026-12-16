@@ -19,8 +19,9 @@ Verbindungsmanager für Admins: SSH mit SFTP, RDP und VNC im Tab, Web-Oberfläch
 - **Passworttresor** (eigener, verschlüsselter Tresor oder System-Schlüsselbund), Zugänge mit
   Vererbung über Ordner
 - **Synchronisation** zwischen Rechnern über eine Datei in Nextcloud, Dropbox, OneDrive oder Syncthing
-- **Plugins** nach Bedarf: Passwortmanager, Befehle, Mehrfacheingabe, Befehlspalette und IPAM
-  (Netze, VLANs, IP-Adressen, Netzscan) – installierte stehen als Symbol in der Plugin-Leiste
+- **Plugins** nach Bedarf: Passwortmanager, Befehle, Mehrfacheingabe, Befehlspalette, IPAM
+  (Netze, VLANs, IP-Adressen, Netzscan) und SSH-Schlüssel (Schlüsselbibliothek, auf Server übertragen,
+  bekannte Hosts) – installierte stehen als Symbol in der Plugin-Leiste
 - Tabs in eigene Fenster ziehen, Terminal-Farbschema je Verbindung, Oberfläche im Stil des Systems
 
 ## Installation

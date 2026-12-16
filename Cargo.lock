@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "c-connect"
-version = "2.9.0"
+version = "2.10.0"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -515,6 +515,7 @@ dependencies = [
  "chrono",
  "dirs",
  "gtk",
+ "hmac",
  "keyring",
  "libc",
  "objc2",
@@ -526,6 +527,7 @@ dependencies = [
  "secret-service 6.0.0",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "shell-words",
  "tauri",

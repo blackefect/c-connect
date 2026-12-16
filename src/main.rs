@@ -10,6 +10,7 @@ mod secrets;
 mod sftp;
 mod shell;
 mod ssh;
+mod sshkeys;
 mod store;
 mod sync;
 mod web;
@@ -269,6 +270,7 @@ async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, p
         ids.push((id.clone(), format!("Zugang: {name}")));
         ids.push((ssh::key_name(&id), format!("SSH-Schlüssel (Zugang): {name}")));
     }
+    ids.extend(library_keys_of(&data));
     if to_vault {
         {
             let mut v = state.secrets.vault.lock().unwrap();
@@ -327,6 +329,15 @@ async fn store_switch(state: State<'_, AppState>, to_vault: bool, data: Value, p
 /// „credentials“ im Wurzelordner, die Geheimnisse unter „cred:<id>“.
 fn credentials_of(data: &Value) -> Vec<Value> {
     data.get("credentials").and_then(|c| c.as_array()).cloned().unwrap_or_default()
+}
+
+/// Schlüssel der Schlüsselverwaltung (Plugin „SSH-Schlüssel“): Liste „sshKeys“ im Wurzelordner,
+/// die privaten Schlüssel unter „key:lib:<id>“. Ergebnis: (Kennung, Beschriftung)
+fn library_keys_of(data: &Value) -> Vec<(String, String)> {
+    data.get("sshKeys").and_then(|c| c.as_array()).map(|a| a.iter()
+        .filter(|k| !str_of(k, "id").is_empty())
+        .map(|k| (sshkeys::lib_secret(str_of(k, "id")), format!("SSH-Schlüssel: {}", str_of(k, "name"))))
+        .collect()).unwrap_or_default()
 }
 
 // --------------------------------------------------------------------------
@@ -433,6 +444,11 @@ async fn export_config(state: State<'_, AppState>, path: PathBuf, data: Value, i
                 }
             }
         }
+        for (k, _) in library_keys_of(&data) {
+            if let Some(v) = state.secrets.get(&k).await? {
+                plain.insert(k, json!(v));
+            }
+        }
         Some(secrets::encrypt_secrets(&Value::Object(plain), &pw)?)
     } else {
         None
@@ -488,6 +504,15 @@ async fn import_file(state: State<'_, AppState>, path: PathBuf, password: Option
             for k in [id.clone(), ssh::key_name(&id)] {
                 if let Some(val) = sp.get(&k).and_then(|x| x.as_str()) {
                     state.secrets.set(&k, &format!("Zugang: {}", str_of(&c, "name")), val).await?;
+                    restored += 1;
+                }
+            }
+        }
+        // Schlüssel der Schlüsselverwaltung ebenso (vorhandene mit gleicher ID bleiben unangetastet)
+        for (k, label) in library_keys_of(&data) {
+            if let Some(val) = sp.get(&k).and_then(|x| x.as_str()) {
+                if state.secrets.get(&k).await?.is_none() {
+                    state.secrets.set(&k, &label, val).await?;
                     restored += 1;
                 }
             }
@@ -671,9 +696,14 @@ async fn key_clear(state: State<'_, AppState>, id: String) -> R<()> {
     state.secrets.clear(&ssh::key_name(&id)).await
 }
 
+/// Schlüssel als Datei speichern (dazu Datei.pub); passphrase: unverschlüsselte Schlüssel damit schützen
 #[tauri::command]
-async fn key_export(state: State<'_, AppState>, id: String, path: PathBuf) -> R<()> {
-    let text = state.secrets.get(&ssh::key_name(&id)).await?.ok_or("Kein Schlüssel gespeichert.")?;
+async fn key_export(state: State<'_, AppState>, id: String, path: PathBuf, passphrase: Option<String>) -> R<()> {
+    let mut text = state.secrets.get(&ssh::key_name(&id)).await?.ok_or("Kein Schlüssel gespeichert.")?;
+    if let Some(p) = passphrase.filter(|p| !p.is_empty()) {
+        let t = text.clone();
+        text = blocking(move || sshkeys::with_passphrase(&t, &p)).await?;
+    }
     store::write_private(&path, text.as_bytes())?;
     if let Some(pubkey) = ssh::key_info(&text, None).get("public").and_then(|p| p.as_str()) {
         let _ = std::fs::write(format!("{}.pub", path.display()), format!("{pubkey}\n"));
@@ -700,6 +730,117 @@ async fn key_push(state: State<'_, AppState>, tab: String, conn: Value, password
 
 #[tauri::command]
 fn ssh_algorithms() -> Value { ssh::algorithms() }
+
+// ---------- SSH-Schlüssel (Plugin) ----------
+
+/// Rechenaufwendiges (RSA erzeugen, Passphrase mit bcrypt) nicht im Async-Thread
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+/// Neuen Schlüssel erzeugen und unter key:lib:<id> ablegen
+#[tauri::command]
+async fn sshkey_generate(state: State<'_, AppState>, id: String, name: String, algo: String, comment: String) -> R<Value> {
+    let key = blocking(move || sshkeys::generate(&algo, &comment)).await?;
+    state.secrets.set(&sshkeys::lib_secret(&id), &format!("SSH-Schlüssel: {name}"), &sshkeys::to_text(&key)?).await?;
+    Ok(sshkeys::info(&key))
+}
+
+/// Vorhandenen Schlüssel (Text oder Datei) übernehmen. Verschlüsselt und ohne Passphrase:
+/// Err(KEY_PASSPHRASE); keep = Passphrase behalten (beim Verbinden abfragen)
+#[tauri::command]
+async fn sshkey_import(state: State<'_, AppState>, id: String, name: String, text: Option<String>, path: Option<PathBuf>,
+                       passphrase: Option<String>, keep: Option<bool>) -> R<Value> {
+    let raw = match (text, path) {
+        (Some(t), _) => t,
+        (None, Some(p)) => {
+            if std::fs::metadata(&p).map_err(|e| e.to_string())?.len() > 64 * 1024 {
+                return Err("Die Datei ist zu groß für einen SSH-Schlüssel.".into());
+            }
+            std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?
+        }
+        _ => return Err("Kein Schlüssel angegeben.".into()),
+    };
+    let key = blocking(move || sshkeys::import(&raw, passphrase.as_deref(), keep.unwrap_or(false))).await?;
+    state.secrets.set(&sshkeys::lib_secret(&id), &format!("SSH-Schlüssel: {name}"), &sshkeys::to_text(&key)?).await?;
+    Ok(sshkeys::info(&key))
+}
+
+/// Eingebettete Schlüssel (key:<from>, z. B. Verbindungs-IDs mit demselben Schlüssel) in die Bibliothek
+/// übernehmen. Ein verschlüsselter wird mit dem gespeicherten Passwort entschlüsselt, wenn es passt.
+/// remove: die eingebetteten Schlüssel danach löschen.
+#[tauri::command]
+async fn sshkey_adopt(state: State<'_, AppState>, id: String, name: String, from: Vec<String>, remove: bool) -> R<Value> {
+    let first = from.first().ok_or("Kein Schlüssel angegeben.")?.clone();
+    let text = state.secrets.get(&ssh::key_name(&first)).await?.ok_or("Kein eingebetteter Schlüssel gespeichert.")?;
+    let pass = state.secrets.get(&first).await?;
+    let key = blocking(move || {
+        let k = sshkeys::read_private(&text, pass.as_deref())?;
+        Ok(match (&pass, k.is_encrypted()) {
+            (Some(p), true) => k.decrypt(p).unwrap_or(k),
+            _ => k,
+        })
+    }).await?;
+    state.secrets.set(&sshkeys::lib_secret(&id), &format!("SSH-Schlüssel: {name}"), &sshkeys::to_text(&key)?).await?;
+    if remove {
+        for f in &from {
+            state.secrets.clear(&ssh::key_name(f)).await?;
+        }
+    }
+    Ok(sshkeys::info(&key))
+}
+
+/// Passphrase eines Schlüssels der Bibliothek setzen, ändern oder entfernen (new leer)
+#[tauri::command]
+async fn sshkey_passphrase(state: State<'_, AppState>, id: String, name: String, old: Option<String>, new: Option<String>) -> R<Value> {
+    let sid = sshkeys::lib_secret(&id);
+    let text = state.secrets.get(&sid).await?.ok_or("Der private Schlüssel ist auf diesem Rechner nicht gespeichert.")?;
+    let key = blocking(move || sshkeys::set_passphrase(&text, old.as_deref(), new.as_deref())).await?;
+    state.secrets.set(&sid, &format!("SSH-Schlüssel: {name}"), &sshkeys::to_text(&key)?).await?;
+    Ok(sshkeys::info(&key))
+}
+
+/// Angaben zu gespeicherten Schlüsseln (Kennungen wie bei key_info: Verbindungs-ID, cred:<id>, lib:<id>).
+/// Ergebnis {id: Angaben | null}
+#[tauri::command]
+async fn sshkey_describe(state: State<'_, AppState>, ids: Vec<String>) -> R<Value> {
+    let mut out = serde_json::Map::new();
+    for id in ids {
+        let v = match state.secrets.get(&ssh::key_name(&id)).await? {
+            Some(text) => {
+                let pass = state.secrets.get(&id).await?;
+                blocking(move || Ok(sshkeys::info_of_text(&text, pass.as_deref()))).await?
+            }
+            None => Value::Null,
+        };
+        out.insert(id, v);
+    }
+    Ok(Value::Object(out))
+}
+
+/// Schlüsseldateien in ~/.ssh
+#[tauri::command]
+async fn sshkey_scan() -> R<Value> {
+    let dir = sshkeys::ssh_dir();
+    let d = dir.clone();
+    let keys = blocking(move || Ok(sshkeys::scan_dir(&d))).await?;
+    Ok(json!({"dir": dir, "home": dirs::home_dir(), "keys": keys}))
+}
+
+/// Einträge in ~/.ssh/known_hosts; mit host (und port) zusätzlich „match“ je Eintrag
+#[tauri::command]
+fn known_hosts_list(host: Option<String>, port: Option<u16>) -> R<Value> {
+    let path = sshkeys::ssh_dir().join("known_hosts");
+    let target = host.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(|h| ssh::split_host(h, port.map(u64::from), 22));
+    let entries = sshkeys::known_hosts(&path, target.as_ref().map(|(h, p)| (h.as_str(), *p)))?;
+    Ok(json!({"path": path, "entries": entries}))
+}
+
+/// Einträge aus known_hosts entfernen: [[Zeile, erwarteter Text], …]
+#[tauri::command]
+fn known_hosts_remove(entries: Vec<(usize, String)>) -> R<usize> {
+    sshkeys::known_hosts_remove(&sshkeys::ssh_dir().join("known_hosts"), &entries)
+}
 
 // ---------- IPAM (Plugin) ----------
 
@@ -1117,6 +1258,8 @@ fn main() {
             sftp_write_text, sftp_close, key_info, key_generate, key_import, key_clear, key_export, agent_list,
             guac_open, guac_close, ext_open, ext_stop, web_open, web_bounds, web_show, web_close,
             web_trust, web_fill, web_snapshot, web_edge, shell_open, key_push,
+            sshkey_generate, sshkey_import, sshkey_adopt, sshkey_passphrase, sshkey_describe, sshkey_scan,
+            known_hosts_list, known_hosts_remove,
             ipam_scan, ipam_scan_stop, ipam_resolve, ipam_neighbors, write_text_file, read_text_file
         ])
         .build(tauri::generate_context!())

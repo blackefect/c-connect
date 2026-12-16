@@ -72,6 +72,7 @@ const Tree = {
       !isF && ['ssh', 'sftp'].includes(n.type) ? {label: 'Dateien öffnen', icon: 'files', action: () => App.openFiles(n)} : null,
       !isF && ['rdp', 'vnc'].includes(n.type) ? {label: 'In eigenem Fenster öffnen', icon: 'next', action: () => App.connect(n, true)} : null,
       ...ipamTreeItems(n),
+      ...sshKeyTreeItems(n),
       {label: 'Bearbeiten …', icon: 'edit', key: 'F2', action: () => App.edit()},
       isF ? null : {label: 'Duplizieren', icon: 'copy', action: () => App.duplicate()},
       '-',
@@ -107,10 +108,13 @@ const OwnPw = {
 function loginSummary(n) {
   if (n.type === 'web') { const w = webCredOf(n); return w ? `Füllt Zugang „${w.name}“ aus dem Tresor automatisch aus` : ''; }
   const e = effectiveCred(n);
-  if (e) return `Anmeldung über Zugang „${e.cred.name}“` + (e.from ? ` (geerbt von Ordner „${e.from.name}“)` : '');
-  if (n.cred === 'none') return 'Keine Zugangsdaten gespeichert' + (['ssh', 'sftp'].includes(n.type) ? ' – Anmeldung mit SSH-Schlüssel bzw. Agent' : '');
-  if (OwnPw.has(n)) return 'Eigenes Passwort in dieser Verbindung gespeichert';
-  return '';
+  // Schlüssel aus der Schlüsselverwaltung (ein Schlüssel im Zugang hat Vorrang)
+  const k = ['ssh', 'sftp'].includes(n.type) && n.keyMode === 'library' && !(e && e.cred.hasKey) ? sshKeyById(n.keyRef) : null;
+  const key = k ? ` · SSH-Schlüssel „${k.name}“` : '';
+  if (e) return `Anmeldung über Zugang „${e.cred.name}“` + (e.from ? ` (geerbt von Ordner „${e.from.name}“)` : '') + key;
+  if (n.cred === 'none') return 'Keine Zugangsdaten gespeichert' + (k ? ` – Anmeldung mit SSH-Schlüssel „${k.name}“` : ['ssh', 'sftp'].includes(n.type) ? ' – Anmeldung mit SSH-Schlüssel bzw. Agent' : '');
+  if (OwnPw.has(n)) return 'Eigenes Passwort in dieser Verbindung gespeichert' + key;
+  return k ? `Anmeldung mit SSH-Schlüssel „${k.name}“` : '';
 }
 
 // ---------- Tabs ----------

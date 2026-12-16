@@ -1,6 +1,6 @@
 [package]
 name = "c-connect"
-version = "2.9.0"
+version = "2.10.0"
 description = "SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 license = "MIT"
 edition = "2024"
@@ -10,6 +10,7 @@ aes-gcm = "0.11.1"
 base64 = "0.23.1"
 chrono = "0.4.45"
 dirs = "7.0.0"
+hmac = "0.13.0"
 portable-pty = "0.9.0"
 rand = "0.10.4"
 russh = "0.65.4"
@@ -17,6 +18,7 @@ russh-sftp = "4.0.0"
 scrypt = "0.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 shell-words = "1.1"
 tauri = { version = "2.13.0", features = ["unstable"] }
