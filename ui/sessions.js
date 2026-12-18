@@ -149,6 +149,45 @@ async function handlePrompt(tab, ev) {
 }
 
 // ---------- SSH ----------
+// iPadOS/Android: Tasten, die der Bildschirmtastatur fehlen. Strg und Alt rasten ein und gelten für
+// den nächsten Tastendruck – auch von der Bildschirmtastatur (apply() in onData).
+function termKeyBar(tab) {
+  const mods = {ctrl: false, alt: false}, btns = {};
+  const sync = () => { btns.ctrl.classList.toggle('on', mods.ctrl); btns.alt.classList.toggle('on', mods.alt); };
+  const arrow = k => (tab.term.modes && tab.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + k;
+  const apply = d => {
+    if (mods.ctrl && d.length === 1) {
+      const c = d.toUpperCase().charCodeAt(0);
+      if (c >= 64 && c <= 95) d = String.fromCharCode(c - 64);
+      else if (d === ' ') d = '\x00';
+      else if (d === '?') d = '\x7f';
+    }
+    if (mods.alt) d = '\x1b' + d;
+    if (mods.ctrl || mods.alt) { mods.ctrl = mods.alt = false; sync(); }
+    return d;
+  };
+  const send = d => tab.send(apply(d), true);
+  const key = (id, label, fn, title) => {
+    const b = h('button', {class: 'tk', title: title || null, 'aria-label': title || null}, label);
+    // pointerdown statt click: das Terminal behält den Fokus, die Bildschirmtastatur bleibt offen
+    b.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });
+    btns[id] = b; return b;
+  };
+  const el = h('div', {class: 'term-keys'},
+    key('esc', 'Esc', () => send('\x1b')), key('tab', 'Tab', () => send('\t')),
+    key('ctrl', 'Strg', () => { mods.ctrl = !mods.ctrl; sync(); }, 'Strg für die nächste Taste'),
+    key('alt', 'Alt', () => { mods.alt = !mods.alt; sync(); }, 'Alt für die nächste Taste'),
+    h('span', {class: 'tk-sep'}),
+    key('left', '←', () => send(arrow('D')), 'Pfeil links'), key('up', '↑', () => send(arrow('A')), 'Pfeil hoch'),
+    key('down', '↓', () => send(arrow('B')), 'Pfeil runter'), key('right', '→', () => send(arrow('C')), 'Pfeil rechts'),
+    h('span', {class: 'tk-sep'}),
+    ...['~', '|', '/', '-'].map(c => key('c' + c, c, () => send(c))),
+    h('span', {class: 'spacer'}),
+    key('paste', ico('paste'), () => tab.pasteClipboard(), 'Einfügen'),
+    key('kbd', ico('keyboard'), () => tab.term.focus(), 'Tastatur einblenden'));
+  return {el, apply};
+}
+
 class SshTab extends Tab {
   constructor(conn, adopt = null) {
     super(conn, null, adopt && adopt.id);
@@ -163,11 +202,13 @@ class SshTab extends Tab {
       linkHandler: {activate: (e, uri) => this.openLink(e, uri), hover: (e, uri) => this.hoverLink(uri), leave: () => this.hoverLink(null)}});
     this.fit = new FitAddon.FitAddon(); this.term.loadAddon(this.fit);
     this.files = null;
-    this.split = h('div', {class: 'ssh-split'}, this.termWrap);
+    // iPadOS/Android: Tastenleiste unter dem Terminal (Esc, Strg, Pfeile … fehlen der Bildschirmtastatur)
+    this.keyBar = isMobile() ? termKeyBar(this) : null;
+    this.split = h('div', {class: 'ssh-split'}, this.keyBar ? h('div', {class: 'term-col'}, this.termWrap, this.keyBar.el) : this.termWrap);
     this.pane.append(this.split);
     this.setFiles(this.wantsFiles());
     this.term.open(this.termWrap);
-    this.term.onData(d => this.send(d, true));
+    this.term.onData(d => this.send(this.keyBar ? this.keyBar.apply(d) : d, true));
     this.term.onResize(({cols, rows}) => { if (this.running) invoke('ssh_resize', {tab: this.id, cols, rows}); });
     // Web-Adressen im Text erkennen; Strg+Klick (macOS: Cmd+Klick) öffnet sie im Standardbrowser
     this.term.registerLinkProvider(termLinkProvider(this.term, {
@@ -177,7 +218,7 @@ class SshTab extends Tab {
       if (S.settings.copyOnSelect && this.term.hasSelection()) copyText(this.term.getSelection());
     });
     this.termWrap.addEventListener('contextmenu', e => { e.preventDefault(); this.contextMenu(e.clientX, e.clientY); });
-    const win = S.platform === 'windows', mac = S.platform === 'macos';
+    const win = S.platform === 'windows', mac = isApple();
     this.term.attachCustomKeyEventHandler(e => {
       if (e.type !== 'keydown') return true;
       const sel = this.term.hasSelection();
@@ -251,12 +292,13 @@ class SshTab extends Tab {
   }
   async pasteClipboard() { const t = await pasteText(); if (t) this.term.paste(t); this.term.focus(); }
   openLink(e, url) {
-    if (S.platform === 'macos' ? e.metaKey : e.ctrlKey) openExternalUrl(url);
-    else toast(`${S.platform === 'macos' ? 'Cmd' : 'Strg'}+Klick öffnet den Link im Browser`, 2500);
+    // Touch (iPadOS/Android): Tippen genügt, eine Taste zum Festhalten gibt es dort meist nicht
+    if (isMobile() || (isApple() ? e.metaKey : e.ctrlKey)) openExternalUrl(url);
+    else toast(`${cmdKey()}+Klick öffnet den Link im Browser`, 2500);
   }
   hoverLink(url) {
     this.linkUnderMouse = url;
-    this.termWrap.title = url ? `${url}\n${S.platform === 'macos' ? 'Cmd' : 'Strg'}+Klick: im Browser öffnen` : '';
+    this.termWrap.title = url && !isMobile() ? `${url}\n${cmdKey()}+Klick: im Browser öffnen` : '';
   }
   contextMenu(x, y) {
     const link = this.linkUnderMouse, sel = this.term.hasSelection();
@@ -264,13 +306,13 @@ class SshTab extends Tab {
       link ? {label: 'Link öffnen', icon: 'extlink', action: () => openExternalUrl(link)} : null,
       link ? {label: 'Link kopieren', icon: 'copy', action: () => copyText(link)} : null,
       link ? '-' : null,
-      sel ? {label: 'Kopieren', icon: 'copy', key: S.platform === 'macos' ? 'Cmd+C' : 'Strg+C', action: () => this.copySelection()} : null,
-      {label: 'Einfügen', icon: 'paste', key: S.platform === 'windows' ? 'Strg+V' : S.platform === 'macos' ? 'Cmd+V' : 'Strg+Umschalt+V', action: () => this.pasteClipboard()},
+      sel ? {label: 'Kopieren', icon: 'copy', key: isApple() ? 'Cmd+C' : 'Strg+C', action: () => this.copySelection()} : null,
+      {label: 'Einfügen', icon: 'paste', key: S.platform === 'windows' ? 'Strg+V' : isApple() ? 'Cmd+V' : 'Strg+Umschalt+V', action: () => this.pasteClipboard()},
       {label: 'Alles auswählen', icon: 'selectall', action: () => { this.term.selectAll(); this.term.focus(); }},
       '-',
       {label: 'Terminal leeren', icon: 'trash', action: () => { this.term.clear(); this.term.focus(); }},
       this.local ? null : '-',
-      this.local ? null : {label: this.files ? 'Dateibereich schließen' : 'Dateibereich öffnen', icon: 'files', key: S.platform === 'macos' ? 'Cmd+Umschalt+F' : 'Strg+Umschalt+F', action: () => { Tabs.active === this ? App.toggleFiles() : this.setFiles(!this.files); }},
+      this.local ? null : {label: this.files ? 'Dateibereich schließen' : 'Dateibereich öffnen', icon: 'files', key: isApple() ? 'Cmd+Umschalt+F' : 'Strg+Umschalt+F', action: () => { Tabs.active === this ? App.toggleFiles() : this.setFiles(!this.files); }},
     ], {x, y});
   }
   // Dateibereich (SFTP über dieselbe Anmeldung): je Verbindung „immer“/„nie“, sonst laut Einstellungen
@@ -505,7 +547,7 @@ class FilesPanel {
     const files = await dlg.open({multiple: true});
     if (!files) return;
     for (const f of [].concat(files)) {
-      this.statusLine.textContent = 'Lade hoch: ' + f;
+      this.statusLine.textContent = shownPath(f) ? 'Lade hoch: ' + f : 'Lade hoch …';
       try { await invoke('sftp_upload', {tab: this.tab, local: f, remoteDir: this.path}); }
       catch (e) { alertBox('Hochladen fehlgeschlagen', String(e)); }
     }
@@ -556,6 +598,109 @@ class SftpTab extends Tab {
 // ---------- RDP/VNC im Tab (eingebautes Modul vm-remote, Guacamole-Protokoll) ----------
 // Cmd+Taste, die unter macOS als Strg+Taste an den RDP-Server geht (Keysyms a c f s v x y z)
 const CMD_AS_CTRL = new Set([0x61, 0x63, 0x66, 0x73, 0x76, 0x78, 0x79, 0x7a]);
+// iPadOS/Android: Fingerbedienung im RDP-/VNC-Tab. Guacamole verwirft Mausereignisse, die aus
+// Touch-Eingaben stammen, daher eigene Gesten (der Zeiger springt an die berührte Stelle):
+// Tippen = Linksklick (zweimal kurz hintereinander = Doppelklick an derselben Stelle), langes Drücken =
+// Rechtsklick, Ziehen = mit gedrückter linker Taste ziehen, zwei Finger: Tippen = Rechtsklick,
+// Wischen = Mausrad.
+function guacTouch(tab) {
+  const box = tab.box;
+  let g = null, last = null;   // laufende Geste, letzter Tipp (für Doppelklicks)
+  const pos = t => {
+    const el = tab.display && tab.display.getElement(); if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {x: Math.max(0, Math.min(r.width - 1, t.clientX - r.left)), y: Math.max(0, Math.min(r.height - 1, t.clientY - r.top))};
+  };
+  const send = (p, btn) => { if (tab.client && p) tab.client.sendMouseState(new Guacamole.Mouse.State(Object.assign({x: p.x, y: p.y}, btn)), true); };
+  const click = (p, b) => { send(p); send(p, {[b]: true}); send(p); };
+  const midY = ts => (ts[0].clientY + ts[1].clientY) / 2;
+  box.addEventListener('touchstart', e => {
+    e.preventDefault();   // keine nachgebildeten Mausereignisse, kein Verschieben der Seite
+    if (e.touches.length === 1) {
+      const t = e.touches[0], p = pos(t); if (!p) return;
+      g = {n: 1, p, x: t.clientX, y: t.clientY, drag: false, done: false, t: Date.now()};
+      send(p);
+      g.timer = setTimeout(() => { if (g && g.n === 1 && !g.drag) { click(g.p, 'right'); g.done = true; } }, 550);
+    } else if (g && g.n === 1) {
+      clearTimeout(g.timer);
+      if (g.drag) send(g.p);   // linke Taste wieder loslassen
+      g = {n: 2, p: g.p, y: midY(e.touches), acc: 0, scrolled: false, t: g.t, done: g.done || g.drag};
+    }
+  }, {passive: false});
+  box.addEventListener('touchmove', e => {
+    e.preventDefault(); if (!g) return;
+    if (g.n === 1 && e.touches.length === 1) {
+      const t = e.touches[0], p = pos(t); if (!p) return;
+      if (!g.drag && !g.done && Math.hypot(t.clientX - g.x, t.clientY - g.y) > 10) { clearTimeout(g.timer); g.drag = true; send(g.p, {left: true}); }
+      if (g.drag) { g.p = p; send(p, {left: true}); }
+    } else if (g.n === 2 && e.touches.length >= 2) {
+      const y = midY(e.touches); g.acc += y - g.y; g.y = y;
+      while (Math.abs(g.acc) >= 30) {
+        const b = g.acc < 0 ? 'down' : 'up';   // Finger nach oben = Inhalt nach unten (wie am Tablet gewohnt)
+        send(g.p, {[b]: true}); send(g.p); g.acc += g.acc < 0 ? 30 : -30; g.scrolled = true;
+      }
+    }
+  }, {passive: false});
+  box.addEventListener('touchend', e => {
+    e.preventDefault(); if (!g || e.touches.length) return;   // erst wenn alle Finger weg sind
+    clearTimeout(g.timer);
+    if (g.n === 1) {
+      if (g.drag) send(g.p);
+      else if (!g.done) {
+        const now = Date.now();
+        // zweiter Tipp kurz danach in der Nähe: an derselben Stelle klicken (Doppelklick)
+        if (last && now - last.t < 450 && Math.hypot(g.x - last.x, g.y - last.y) < 24) g.p = last.p;
+        click(g.p, 'left'); last = {t: now, x: g.x, y: g.y, p: g.p};
+      }
+    } else if (!g.scrolled && !g.done && Date.now() - g.t < 400) click(g.p, 'right');
+    g = null;
+  }, {passive: false});
+  box.addEventListener('touchcancel', () => { if (g) { clearTimeout(g.timer); if (g.drag) send(g.p); } g = null; });
+}
+
+// iPadOS/Android: Tastenleiste unter dem RDP-/VNC-Bild (wie beim Terminal). Strg, Alt und Win gelten
+// für die nächste Taste, auch von der Bildschirmtastatur (arm() vor, release() nach der Taste).
+function guacKeyBar(tab) {
+  const KS = {ctrl: 0xffe3, alt: 0xffe9, win: 0xffeb};
+  const mods = new Set(), btns = {};
+  let armed = false;
+  const sync = () => { for (const m in KS) if (btns[m]) btns[m].classList.toggle('on', mods.has(m)); };
+  const arm = () => { if (armed || !mods.size || !tab.client) return; armed = true; for (const m of mods) tab.client.sendKeyEvent(1, KS[m]); };
+  const release = () => {
+    if (!mods.size) return;
+    if (armed && tab.client) for (const m of mods) tab.client.sendKeyEvent(0, KS[m]);
+    armed = false; mods.clear(); sync();
+  };
+  const tap = (...ks) => {
+    const c = tab.client; if (!c) return;
+    arm(); for (const k of ks) c.sendKeyEvent(1, k); for (const k of [...ks].reverse()) c.sendKeyEvent(0, k); release();
+  };
+  const key = (id, label, fn, title) => {
+    const b = h('button', {class: 'tk', title: title || null, 'aria-label': title || null}, label);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); fn(); });   // Fokus (Bildschirmtastatur) bleibt
+    btns[id] = b; return b;
+  };
+  const mod = (id, label) => key(id, label, () => { mods.has(id) ? mods.delete(id) : mods.add(id); sync(); }, label + ' für die nächste Taste');
+  const sep = () => h('span', {class: 'tk-sep'});
+  const el = h('div', {class: 'term-keys'},
+    key('kbd', ico('keyboard'), () => {
+      const s = tab.sink; if (!s) return;
+      if (document.activeElement === s) s.blur(); else s.focus();
+    }, 'Tastatur ein- oder ausblenden'),
+    sep(),
+    key('esc', 'Esc', () => tap(0xff1b)), key('tab', 'Tab', () => tap(0xff09)),
+    mod('ctrl', 'Strg'), mod('alt', 'Alt'), mod('win', tab.isRdp() ? 'Win' : 'Super'),
+    sep(),
+    key('left', '←', () => tap(0xff51), 'Pfeil links'), key('up', '↑', () => tap(0xff52), 'Pfeil hoch'),
+    key('down', '↓', () => tap(0xff54), 'Pfeil runter'), key('right', '→', () => tap(0xff53), 'Pfeil rechts'),
+    sep(),
+    key('del', 'Entf', () => tap(0xffff)),
+    tab.isRdp() ? key('cad', 'Strg+Alt+Entf', () => tap(0xffe3, 0xffe9, 0xffff)) : null,
+    h('span', {class: 'spacer'}),
+    key('paste', ico('paste'), () => tab.paste(true), 'Zwischenablage einfügen'));
+  return {el, arm, release};
+}
+
 class GuacTab extends Tab {
   constructor(conn, password) {
     super(conn);
@@ -565,7 +710,10 @@ class GuacTab extends Tab {
     this.gmsg = h('div', {class: 'gmsg'}, 'Verbinde …');
     this.box.append(this.screen, this.gmsg);
     this.statusWrap = h('div', {style: {flex: 1, display: 'none'}});
-    this.pane.append(this.box, this.statusWrap);
+    // iPadOS/Android: Tastenleiste darunter, Fingergesten statt Maus
+    this.keyBar = isMobile() ? guacKeyBar(this) : null;
+    this.pane.append(this.keyBar ? h('div', {class: 'term-col'}, this.box, this.keyBar.el) : this.box, this.statusWrap);
+    if (isMobile()) guacTouch(this);
     this.box.addEventListener('mousedown', () => this.box.focus());
     this.box.addEventListener('focus', () => this.pushClipboard());
     new ResizeObserver(() => this.onResize()).observe(this.box);
@@ -616,8 +764,25 @@ class GuacTab extends Tab {
     this.lastClip = null;   // neue Sitzung: der Server kennt die Zwischenablage noch nicht
     this.swallow = new Set(); this.cmd = null;
     const kb = this.keyboard = new G.Keyboard(this.box);
+    if (this.keyBar) {
+      // unsichtbares Eingabefeld für die Bildschirmtastatur (Guacamole liest auch deren Texteingaben);
+      // je Sitzung neu, damit keine Empfänger älterer Sitzungen daran hängen
+      if (this.sink) this.sink.remove();
+      const sink = this.sink = h('textarea', {class: 'guac-sink', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off',
+        spellcheck: 'false', 'aria-hidden': 'true', tabindex: -1});
+      sink.addEventListener('compositionend', () => { sink.value = ''; });
+      sink.addEventListener('input', e => { if (!e.isComposing) sink.value = ''; });
+      this.box.append(sink);
+      kb.listenTo(sink);
+      // Android meldet bei manchen Tasten der Bildschirmtastatur (Rücktaste) kein passendes Loslassen:
+      // nach jedem Loslassen im Feld noch gedrückte Tasten freigeben, außer Umschalt, Strg, Alt & Co.
+      const MODS = new Set([0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe5, 0xffe7, 0xffe8, 0xffe9, 0xffea, 0xffeb, 0xffec, 0xfe03]);
+      sink.addEventListener('keyup', () => setTimeout(() => {
+        for (const k of Object.keys(kb.pressed)) if (!MODS.has(+k)) kb.release(+k);
+      }, 0));
+    }
     // macOS + RDP: Cmd+Buchstabe wie Strg+Buchstabe (Kopieren, Einfügen, …), Cmd allein wie bisher
-    const macCmd = S.platform === 'macos' && this.isRdp();
+    const macCmd = isApple() && this.isRdp();
     const isCmd = ks => ks === 0xffe7 || ks === 0xffe8;
     kb.onkeydown = ks => {
       if (kb.modifiers.ctrl && kb.modifiers.alt && ks === 0xff0d) { App.toggleImmersive(this); return false; }
@@ -637,6 +802,7 @@ class GuacTab extends Tab {
       if (ctrlV || (kb.modifiers.shift && !kb.modifiers.ctrl && ks === 0xff63)) {
         this.swallow.add(ks); this.paste(false, ctrlV ? 0x76 : 0xff63); return false;
       }
+      if (this.keyBar) this.keyBar.arm();
       client.sendKeyEvent(1, ks); return false;
     };
     kb.onkeyup = ks => {
@@ -648,6 +814,7 @@ class GuacTab extends Tab {
         return;
       }
       client.sendKeyEvent(0, ks);
+      if (this.keyBar) this.keyBar.release();
     };
     this.box.addEventListener('blur', () => { kb.reset(); this.cmd = null; this.swallow.clear(); });
     // eigene Anweisungen von vm-remote abfangen (der Client hat oninstruction gerade gesetzt)
@@ -722,6 +889,8 @@ class GuacTab extends Tab {
   onResize() {
     this.scale();
     clearTimeout(this.rt);
+    // Bildschirmtastatur offen (iPadOS/Android): Bild nur einpassen, die Desktopgröße bleibt
+    if (this.sink && document.activeElement === this.sink) return;
     this.rt = setTimeout(() => {
       if (!this.client || !this.box.clientWidth) return;
       // Pixeldichte geändert (Fenster auf anderen Bildschirm gezogen): neu verbinden für die passende Skalierung
@@ -801,12 +970,16 @@ class GuacTab extends Tab {
     this.setLoading(false); this.setOffline(true);
     if (App.immersiveTab === this) App.leaveImmersive();
     this.box.style.display = 'none'; this.statusWrap.style.display = 'flex';
+    // iPadOS/Android: kein externes RDP-/VNC-Programm, nur Schließen und Neu verbinden
+    const ext = !isMobile();
     clear(this.statusWrap).append(statusPage({icon: connIconUrl(this.conn), title: this.conn.name,
-      text: (text ? text + '\n\n' : '') + '„Tab schließen“ schließt diesen Tab, „In eigenem Fenster öffnen“ startet die Sitzung im externen ' +
-        (this.conn.type === 'vnc' ? 'VNC' : 'RDP') + '-Programm, „Neu verbinden“ öffnet sie erneut hier im Tab.',
+      text: (text ? text + '\n\n' : '') + (ext
+        ? '„Tab schließen“ schließt diesen Tab, „In eigenem Fenster öffnen“ startet die Sitzung im externen ' +
+          (this.conn.type === 'vnc' ? 'VNC' : 'RDP') + '-Programm, „Neu verbinden“ öffnet sie erneut hier im Tab.'
+        : '„Tab schließen“ schließt diesen Tab, „Neu verbinden“ öffnet die Sitzung erneut.'),
       buttons: [{label: 'Tab schließen', action: () => Tabs.close(this)},
-                {label: 'In eigenem Fenster öffnen', action: () => App.openExternal(this.conn, this.password)},
-                {label: 'Neu verbinden', kind: 'suggested', action: () => this.start()}]}));
+                ext ? {label: 'In eigenem Fenster öffnen', action: () => App.openExternal(this.conn, this.password)} : null,
+                {label: 'Neu verbinden', kind: 'suggested', action: () => this.start()}].filter(Boolean)}));
   }
   activate() {
     setTimeout(() => { this.onResize(); this.box.focus(); }, 30);

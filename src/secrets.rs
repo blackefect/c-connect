@@ -139,15 +139,36 @@ mod system {
 #[cfg(not(target_os = "linux"))]
 mod system {
     use super::APP_SCHEMA;
+    #[cfg(desktop)]
+    use keyring::{Entry, Error};
+    #[cfg(mobile)]
+    use keyring_core::{Entry, Error};
 
-    fn entry(id: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(APP_SCHEMA, id).map_err(|e| e.to_string())
+    /// iPadOS: Schlüsselbund (Data Protection Keychain); Android: Keystore-verschlüsselte
+    /// SharedPreferences. Die Hilfsschicht keyring v1 kennt beide nicht, daher direkt über keyring-core.
+    #[cfg(mobile)]
+    fn store_ready() -> Result<(), String> {
+        static INIT: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        INIT.get_or_init(|| {
+            #[cfg(target_os = "ios")]
+            let store = apple_native_keyring_store::protected::Store::new();
+            #[cfg(target_os = "android")]
+            let store = android_native_keyring_store::Store::new();
+            keyring_core::set_default_store(store.map_err(|e| e.to_string())?);
+            Ok(())
+        }).clone()
+    }
+
+    fn entry(id: &str) -> Result<Entry, String> {
+        #[cfg(mobile)]
+        store_ready()?;
+        Entry::new(APP_SCHEMA, id).map_err(|e| e.to_string())
     }
 
     pub async fn get(id: &str) -> Result<Option<String>, String> {
         match entry(id)?.get_password() {
             Ok(v) => Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -158,7 +179,7 @@ mod system {
 
     pub async fn clear(id: &str) -> Result<(), String> {
         match entry(id)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
     }

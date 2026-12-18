@@ -25,9 +25,19 @@ nach Änderungen neu bauen.
 | Linux | `packaging/build-linux.sh [deb rpm appimage arch flatpak]` | deb, rpm, AppImage, Arch, Flatpak |
 | Windows | `packaging/build-windows.sh` (unter Linux per Docker) oder `packaging/windows/ci-build.ps1` (unter Windows) | NSIS-Installer |
 | macOS | `packaging/build-macos.sh` (nur auf einem Mac) | `.dmg` für Apple Silicon |
+| Android | `packaging/build-android.sh [--upload]` (auf dem Mac, Android-SDK und -NDK) | signierte `.apk` für arm64 (Tablets) |
 
 Alle Skripte bauen `vm-remote` mit und legen es ins Paket (neben das Hauptprogramm, unter macOS
-nach `Contents/MacOS`).
+nach `Contents/MacOS`). Unter Android ist `vm-remote` eine Bibliothek (`libvm_remote.so`), die das
+Hauptprogramm lädt – Apps dürfen dort keine eigenen Programme starten.
+
+Android braucht ein JDK ab 17, das Android-SDK (Plattform 36+, Build-Tools, NDK) und die
+Rust-Ziele `aarch64-linux-android` (`rustup target add …`). Das Android-Projekt liegt in
+`gen/android` (erzeugt mit `cargo tauri android init`, danach angepasst: Manifest, MainActivity,
+Vordergrunddienst `SessionService`). Signiert wird mit einem eigenen Schlüssel außerhalb des
+Repos (`~/.config/verbindungsmanager-signing/android/keystore.properties`, anderer Ort über
+`CC_ANDROID_KEYSTORE_PROPS`); ohne ihn bricht das Skript ab. Für Updates muss es immer derselbe
+Schlüssel sein, sonst lässt Android die neue Version nicht über die alte installieren.
 
 ## Pipeline und Releases (GitHub Actions)
 

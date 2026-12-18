@@ -90,6 +90,14 @@ const S = {             // globaler Programmzustand
   selected: null, expanded: new Set(),
 };
 
+// iPadOS und Android: eine Webansicht, keine Hilfsprogramme, Bedienung per Touch (Tablets)
+const isMobile = () => S.platform === 'ios' || S.platform === 'android';
+// Apple-Tastaturen: Befehlstaste statt Strg für Kopieren, Einfügen, Links
+const isApple = () => S.platform === 'macos' || S.platform === 'ios';
+const cmdKey = () => isApple() ? 'Cmd' : 'Strg';
+// Pfad zum Anzeigen; Adressen aus der Dateiauswahl von iPadOS/Android (content://, file://) nicht
+const shownPath = f => /^[a-z][a-z0-9+.-]*:\/\//i.test(f || '') ? '' : (f || '');
+
 // ---------- DOM ----------
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -192,11 +200,12 @@ function svgUrl(name, color, filled) {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ${attrs}>${body}</svg>`);
 }
 // Farbige Kachel mit weißem Symbol (wie die Seitenleisten-Symbole unter macOS).
-// Windows: Symbol auf der Akzentfarbe in der Textfarbe für Akzentflächen (dunkler Modus: schwarz auf #60cdff)
+// Windows und Android: Symbol auf der Akzentfarbe in der Textfarbe für Akzentflächen (dunkler Modus:
+// dunkel auf der hellen Akzentfarbe, z. B. #60cdff bzw. #a8c7fa)
 function tileUrl(name, color) {
   const body = SVG_ICONS[name] || SVG_ICONS.server;
   const root = document.documentElement;
-  const glyph = root.classList.contains('look-windows') && color === accentColor()
+  const glyph = (root.classList.contains('look-windows') || root.classList.contains('look-android')) && color === accentColor()
     ? (getComputedStyle(root).getPropertyValue('--accent-fg').trim() || '#fff') : '#fff';
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6.5" fill="${color}"/>` +
@@ -298,6 +307,13 @@ function termPrefs(conn) {
 // ---------- Daten ----------
 const TYPES = [['ssh', 'SSH (Terminal)'], ['rdp', 'RDP'], ['vnc', 'VNC'], ['sftp', 'SFTP / SCP (Dateien)'],
                ['teamviewer', 'TeamViewer'], ['web', 'Web-Oberfläche (im Tab)'], ['shell', 'Lokale Shell (dieser Rechner)']];
+// Verbindungsarten zur Auswahl: iPadOS/Android ohne lokale Shell und TeamViewer (dort startet die App
+// keine Programme), Web-Oberflächen öffnen dort im Browser. `keep`: Art einer vorhandenen Verbindung bleibt wählbar.
+function connTypes(keep) {
+  if (!isMobile()) return TYPES;
+  return TYPES.filter(([k]) => !['shell', 'teamviewer'].includes(k) || k === keep)
+    .map(([k, l]) => k === 'web' ? [k, 'Web-Oberfläche (im Browser)'] : [k, l]);
+}
 const DEFAULT_PORTS = {ssh: 22, rdp: 3389, vnc: 5900, sftp: 22, teamviewer: 5938, web: 443};
 const nodeKeys = new WeakMap();
 let keyCounter = 0;

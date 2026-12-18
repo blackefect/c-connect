@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fläche hinter Status- und Navigationsleiste: wie die Oberfläche (style.css, :root.look-android) -->
+    <color name="cc_surface">#FFF8FAFD</color>
+</resources>

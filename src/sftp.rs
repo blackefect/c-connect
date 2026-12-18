@@ -100,9 +100,10 @@ pub async fn remove(sftp: &SftpSession, path: &str, dir: bool) -> Result<(), Str
     sftp.remove_dir(real.clone()).await.map_err(|e| format!("{real}: {e}"))
 }
 
-pub async fn download(sftp: &SftpSession, remote: &str, local: &Path) -> Result<u64, String> {
+/// local: Pfad oder (iPadOS/Android) Adresse aus der Dateiauswahl, siehe files.rs
+pub async fn download(sftp: &SftpSession, remote: &str, app: &tauri::AppHandle, local: &Path) -> Result<u64, String> {
     let mut f = sftp.open(remote.to_string()).await.map_err(|e| format!("{remote}: {e}"))?;
-    let mut out = tokio::fs::File::create(local).await.map_err(|e| format!("{}: {e}", local.display()))?;
+    let mut out = tokio::fs::File::from_std(crate::files::open_write(app, local).map_err(|e| format!("{}: {e}", local.display()))?);
     let mut buf = vec![0u8; 256 * 1024];
     let mut total = 0u64;
     loop {
@@ -117,10 +118,10 @@ pub async fn download(sftp: &SftpSession, remote: &str, local: &Path) -> Result<
     Ok(total)
 }
 
-pub async fn upload(sftp: &SftpSession, local: &Path, remote_dir: &str) -> Result<String, String> {
-    let name = local.file_name().ok_or("Ungültige Datei")?.to_string_lossy().to_string();
+pub async fn upload(sftp: &SftpSession, app: &tauri::AppHandle, local: &Path, remote_dir: &str) -> Result<String, String> {
+    let name = crate::files::file_name(app, local).ok_or("Ungültige Datei")?;
     let remote = join(remote_dir, &name);
-    let mut src = tokio::fs::File::open(local).await.map_err(|e| format!("{}: {e}", local.display()))?;
+    let mut src = tokio::fs::File::from_std(crate::files::open_read(app, local).map_err(|e| format!("{}: {e}", local.display()))?);
     let mut f = sftp.create(remote.clone()).await.map_err(|e| format!("{remote}: {e}"))?;
     let mut buf = vec![0u8; 256 * 1024];
     loop {

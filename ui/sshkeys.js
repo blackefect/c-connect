@@ -120,7 +120,7 @@ const SshKeys = {
     if (!f) return;
     try {
       await withUnlock(() => invoke('key_export', {id: 'lib:' + k.id, path: f, passphrase: pass || null}));
-      toast('Gespeichert: ' + f, 4000);
+      toast(shownPath(f) ? 'Gespeichert: ' + f : 'Gespeichert', 4000);
     } catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); }
   },
 

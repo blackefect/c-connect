@@ -93,6 +93,7 @@ function cpItems() {
   const act = (label, icon, run, key, sub) => ({kind: 'action', group: 'Aktionen', label, icon, run, key, sub, tag: 'Aktion'});
   const neu = [['ssh', 'Neue SSH-Verbindung', 'Strg+Umschalt+N'], ['rdp', 'Neue RDP-Verbindung', 'Strg+Umschalt+R'], ['vnc', 'Neue VNC-Verbindung'],
     ['sftp', 'Neue SFTP-Verbindung'], ['web', 'Neue Web-Oberfläche'], ['shell', 'Neue lokale Shell'], ['teamviewer', 'Neue TeamViewer-Verbindung'], ['folder', 'Neuer Ordner']]
+    .filter(([k]) => k === 'folder' || connTypes().some(([t]) => t === k))
     .map(([k, l, key]) => act(l, k === 'folder' ? 'folderplus' : 'plus', () => App.newConnection(k), key));
   // Reihenfolge: Wichtiges zuerst (ohne Suchwort erscheinen nur die ersten zwölf)
   const actions = [

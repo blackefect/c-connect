@@ -7,23 +7,18 @@ use crate::guac::{encode, InParser};
 use crate::{Input, Out};
 use anyhow::{anyhow, Context};
 use futures_util::{SinkExt, StreamExt};
-use std::io::Write;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::Message;
 
-pub async fn serve(token: &str, mut orx: mpsc::UnboundedReceiver<String>, itx: mpsc::UnboundedSender<Input>, out: Out)
-    -> anyhow::Result<tokio::task::JoinHandle<()>> {
+/// `report` meldet dem Hauptprogramm den Port (Programm: auf stdout, Bibliothek: an den Aufrufer)
+pub async fn serve(token: &str, mut orx: mpsc::UnboundedReceiver<String>, itx: mpsc::UnboundedSender<Input>, out: Out,
+                   report: Box<dyn FnOnce(u16) + Send>) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    // dem Hauptprogramm den Port melden (einzige Ausgabe auf stdout in diesem Modus)
-    {
-        let mut so = std::io::stdout().lock();
-        writeln!(so, "{{\"port\":{port}}}")?;
-        so.flush()?;
-    }
+    report(port);
     let (stream, _) = tokio::time::timeout(Duration::from_secs(30), listener.accept()).await
         .map_err(|_| anyhow!("Oberfläche hat sich nicht verbunden"))??;
     drop(listener);

@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.c_connect" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Statusleiste und Ränder in der Farbe der Oberfläche (MainActivity rückt die Webansicht ein) -->
+        <item name="android:windowBackground">@color/cc_surface</item>
+    </style>
+</resources>

@@ -18,7 +18,8 @@ samt `Verbindungsmanager-Codesigning.cer` darin.
 Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 
 ## Aufbau
-- `src/` – Rust-Kern (Tauri-Befehle in `main.rs`; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
+- `src/` – Rust-Kern (Tauri-Befehle in `lib.rs`, `main.rs` startet nur `c_connect_lib::run()` – die
+  Bibliothek ist zugleich die App unter Android/iPadOS; `ssh.rs`, `sftp.rs`, `guac.rs` = RDP/VNC-Anbindung,
   `secrets.rs` = Schlüsselbund/Tresor, `store.rs` = Konfiguration, `sync.rs`, `external.rs`, `web.rs`,
   `shell.rs` = lokale Shell über portable-pty, nutzt die SSH-Ereignisse und `ssh_input/_resize/_close`,
   `ipam.rs` = Netzscan des Plugins IPAM, `sshkeys.rs` = Schlüssel und known_hosts des Plugins SSH-Schlüssel)
@@ -84,6 +85,7 @@ Sonst gingen Verbindungen, Passwörter oder Signatur-Freigaben verloren.
 | Linux (auf dem Linux-Rechner) | `packaging/build-linux.sh` | deb, rpm, AppImage, Arch, Flatpak |
 | Windows (unter Linux per Docker) | `packaging/build-windows.sh` | signierter NSIS-Installer + `.cer` |
 | macOS (nur auf einem Mac) | `packaging/build-macos.sh [--upload]` | `C-Connect_<Ver>_aarch64.dmg` |
+| Android (auf dem Mac) | `packaging/build-android.sh [--upload]` | `C-Connect_<Ver>_android-arm64.apk` |
 
 Entwicklung: `cargo build`, `cargo test`, `cd remote && cargo build` (das Hauptprogramm findet
 `vm-remote` im Debug-Build unter `remote/target/`).
@@ -119,8 +121,8 @@ Release-Ablauf (seit 2026-12-15 über die GitHub-Pipeline):
 2. Release-Notizen `packaging/release-notes/v<Version>.md` (Stil wie v2.7.x: „Neu in …“,
    „Installation“ mit einer Zeile je System).
 3. Commit auf `main`, Tag `v<Version>`, beides nach GitHub pushen.
-4. Mac: `git fetch --tags && git checkout v<Version>`, `CI=true packaging/build-macos.sh --upload`,
-   danach `git checkout main`.
+4. Mac: `git fetch --tags && git checkout v<Version>`, `CI=true packaging/build-macos.sh --upload`
+   und `packaging/build-android.sh --upload`, danach `git checkout main`.
 5. Pipeline abwarten, dann prüfen: Am Release hängen dmg, exe, deb, rpm, AppImage, pkg.tar.zst
    und flatpak; `releases/latest` zeigt auf die neue Version.
 Lokal bauen (`build-linux.sh`, danach `build-windows.sh` – nicht parallel, beide nutzen `target/`)
@@ -251,6 +253,57 @@ die App läuft damit. Nutzer müssen die App beim ersten Start per Rechtsklick �
   `afterScreenUpdates`. Animationen per CSS abschalten – sonst bleiben Dialoge bei `opacity: 0`.
 - Schnellverbindung: `quickConnectDialog()` in dialogs.js, Verbindungen mit `id: "adhoc-…"`,
   `adhoc: true`, nicht im Baum (außer *In der Seitenleiste speichern*).
+
+## Android und iPadOS (Tablets) – Stand und Eigenheiten
+Seit 2026-12-17 (Wunsch des Nutzers: nur Tablets, Android im Material-3-Stil, iPad wie macOS, mit RDP/VNC,
+alles auf dem Mac gebaut). Android läuft (Emulator `cc-tablet`, Pixel Tablet, Android 16): SSH, SFTP,
+VNC über die Bibliothek, Schlüsselspeicher, Import, Hoch-/Herunterladen geprüft; RDP nur der Fehlerweg
+(kein RDP-Server auf dem Mac). iPadOS wartet auf Xcode (kostenlose Apple-ID, 7 Tage gültig, nur eigene Geräte).
+- Code-Zweige über die cfg-Aliase von tauri-build: `#[cfg(desktop)]`/`#[cfg(mobile)]`. Nur am Desktop:
+  Web-Tabs (`web.rs`, Kind-Webansichten), lokale Shell (`shell.rs`, portable-pty; mobil ein Ersatzmodul),
+  weitere Fenster (`create_window`, `tab_detach`, `web_move`). Mobil baut `setup` das Fenster selbst
+  (`WebviewWindowBuilder`, Label `ui`). Einträge in `generate_handler!` mit `#[cfg(...)]` davor.
+- `vm-remote` mobil als Bibliothek (Apps dürfen keine Programme starten): `remote/src/lib.rs` mit
+  C-Schnittstelle `vmr_start/port/disconnect/wait/free` (nur WebSocket-Weg), `guac.rs::lib_api` lädt sie
+  per `dlopen` – Android `libvm_remote.so` aus `gen/android/app/src/main/jniLibs/arm64-v8a/` (legt
+  `build-android.sh` hinein), iPadOS geplant als `Frameworks/VmRemote.framework`. Desktop unverändert
+  als Hilfsprogramm. Zusammenlegen der Workspaces geht nicht (aes-gcm-/pkcs1-Vorabversionen).
+- Schlüsselbund mobil über `keyring-core` (keyring v1 kennt iOS/Android nicht): iPadOS
+  `apple-native-keyring-store` (protected), Android `android-native-keyring-store` (Keystore, braucht
+  ndk-context – setzt Tauri). Android hat kein `HOME`: `setup` setzt es auf `app_data_dir`, damit
+  `dirs`, `~/.ssh` und die Konfiguration funktionieren (`init_state()` läuft deshalb erst in `setup`).
+- Dateiauswahl liefert Android `content://`, iPadOS teils `file://`: alle Befehle mit Nutzerpfad
+  gehen über `files.rs` (tauri-plugin-fs, nur mobil registriert). Dateiname fürs Hochladen über
+  `/proc/self/fd/<fd>` bzw. den letzten Teil der Adresse. Schlüsselmodi „Datei“ und „Bitwarden“ mobil
+  ausgeblendet (Zugriff auf gewählte Dateien ist nicht dauerhaft).
+- **Falle:** Android kappt ~5 s nach dem Wechsel in den Hintergrund alle TCP-Verbindungen der App
+  (logcat: „Destroyed live tcp sockets for uids=…“) – schon die Dateiauswahl reicht. Abhilfe:
+  Vordergrunddienst `SessionService.kt` (Typ specialUse, Benachrichtigung „n Verbindungen offen“),
+  gesteuert über `SessionPlugin.kt` ← Rust-Plugin `cc-sessions`/Befehl `mobile_sessions` ←
+  `Tabs.reportSessions()` (bei add/close). Wischt man die App weg, endet er (`stopWithTask`).
+- Zurück-Taste (Android): `androidBack()` in app.js = Esc an `document.body`; beendet die App nicht.
+- Oberfläche: Klassen `mobile` plus `look-android` bzw. `look-ios` **und** `look-macos` (iPad erbt den
+  macOS-Block); Blöcke am Ende von style.css. Helfer in util.js: `isMobile()`, `isApple()`, `cmdKey()`,
+  `connTypes()` (ohne Shell/TeamViewer, Web öffnet im Browser), `shownPath()` (Adressen nicht anzeigen).
+  Kein Seitenleisten-Autohide, Tab-Schließen immer sichtbar, iPadOS: langes Drücken = `contextmenu`.
+- Terminal: `termKeyBar()` (sessions.js) unter dem xterm. RDP/VNC: Guacamole verwirft Mausereignisse
+  aus Touch – eigene Gesten `guacTouch()`, Tastenleiste `guacKeyBar()` (Strg/Alt/Win für die nächste
+  Taste per `arm()`/`release()`), unsichtbares `textarea.guac-sink` für die Bildschirmtastatur
+  (`kb.listenTo`). Android liefert für die Rücktaste kein Loslassen → nach jedem keyup im Feld gedrückte
+  Nicht-Modifikatoren freigeben (`kb.pressed`). Bei offener Tastatur keine neue RDP-Desktopgröße.
+- Android-Werkzeuge auf dem Mac (nicht über brew): JDK Temurin 21 in `~/Library/Java/JavaVirtualMachines`,
+  SDK in `~/Library/Android/sdk` (cmdline-tools arm64, neues `android`-CLI mit `--no-metrics`, Pakete
+  mit `/` statt `;`, z. B. `ndk/29.0.14206865`), NDK-Werkzeuge unter `darwin-x86_64` (läuft per Rosetta).
+  `build-android.sh` setzt Linker/CC selbst. Projekt `gen/android` (Tauri-Vorlage, angepasst: Manifest
+  ohne TV, nur Tablets, Klartext nur zu 127.0.0.1, `adjustResize`; MainActivity randlos mit Insets;
+  `windowBackground` in der Oberflächenfarbe) – liegt im Repo, Build-Ausgaben ignoriert.
+- Signatur Android: eigener Schlüssel `~/.config/verbindungsmanager-signing/android/c-connect-release.jks`
+  + `keystore.properties` (nie ins Repo; SHA-256 07:42:0E:49:…:C7:88). Für Updates immer derselbe.
+- Prüfen: `cargo check --target aarch64-linux-android` (Umgebung wie in build-android.sh). Im Emulator
+  erreicht man den Mac über 10.0.2.2. Debug-APK (`cargo tauri android build --debug --apk --target
+  aarch64`) erlaubt DevTools: `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`,
+  dann CDP `Runtime.evaluate`; Release-APK nicht. Bildreste im Emulator (Kopfleisten-Symbole mitten im
+  Bild) kommen von der Software-Grafik, nicht aus dem DOM.
 
 ## Plugins (Plugin-Store) – Eigenheiten
 - Register `PLUGINS` in `ui/plugins.js` (Passwortmanager `vault`, Befehle `commands`, Befehlspalette

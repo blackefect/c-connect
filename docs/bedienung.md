@@ -384,5 +384,18 @@ Die Sync-Datei lässt sich auch beim Start übergeben:
 * **Optik:** Windows im Fluent-Stil, Linux im GNOME-Stil (libadwaita), macOS mit Ampelknöpfen,
   schwebender Seitenleiste und Werkzeugleiste aus Kapseln.
 * **SSH-Agent:** Linux/macOS `$SSH_AUTH_SOCK` bzw. Bitwarden-Socket, Windows OpenSSH-Agent-Pipe.
+* **Android und iPadOS (Tablets):** gleiche Oberfläche, an Touch angepasst (Android im Stil von
+  Material 3, iPad wie macOS). Unter dem Terminal und unter RDP/VNC liegt eine Tastenleiste mit
+  Esc, Tab, Strg, Alt, Pfeilen (RDP/VNC zusätzlich Win und Strg+Alt+Entf); Strg und Alt gelten
+  für die nächste Taste, auch von der Bildschirmtastatur, das Tastatursymbol blendet sie ein.
+  RDP/VNC mit dem Finger: Tippen = Klick, langes Drücken = Rechtsklick, Ziehen = Ziehen mit
+  gedrückter Maustaste, zwei Finger: Tippen = Rechtsklick, Wischen = Mausrad. Verbinden durch
+  doppeltes Tippen, Kontextmenü durch langes Drücken. Web-Oberflächen öffnen im Browser des
+  Geräts; lokale Shell, TeamViewer, Sync-Datei und SSH-Agent gibt es dort nicht. Passwörter liegen
+  im Schlüsselspeicher des Geräts (Android-Keystore bzw. iPadOS-Schlüsselbund) oder im Tresor.
+  Verbindungen holt man am einfachsten per Export (`.vmexport`) vom Rechner und *Importieren*.
+  Unter Android hält eine Benachrichtigung „… Verbindungen offen“ die Sitzungen am Leben, während
+  die App im Hintergrund ist (sonst trennt Android die Verbindungen nach wenigen Sekunden); die
+  Zurück-Taste schließt Dialoge und Menüs, beendet aber nicht die App.
 * **SSH-Konfiguration:** SSH ist in Rust eingebaut; Einträge aus `~/.ssh/config`
   (z. B. ProxyJump) werden nicht ausgewertet. `~/.ssh/known_hosts` wird genutzt.

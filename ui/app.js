@@ -70,7 +70,7 @@ const Tree = {
     popupMenu(null, [
       isF ? null : {label: 'Verbinden', icon: 'play', key: 'Strg+Enter', action: () => App.connect(n)},
       !isF && ['ssh', 'sftp'].includes(n.type) ? {label: 'Dateien öffnen', icon: 'files', action: () => App.openFiles(n)} : null,
-      !isF && ['rdp', 'vnc'].includes(n.type) ? {label: 'In eigenem Fenster öffnen', icon: 'next', action: () => App.connect(n, true)} : null,
+      !isF && !isMobile() && ['rdp', 'vnc'].includes(n.type) ? {label: 'In eigenem Fenster öffnen', icon: 'next', action: () => App.connect(n, true)} : null,
       ...ipamTreeItems(n),
       ...sshKeyTreeItems(n),
       {label: 'Bearbeiten …', icon: 'edit', key: 'F2', action: () => App.edit()},
@@ -133,7 +133,17 @@ const Tabs = {
     $('#content').append(tab.pane);
     this.activate(tab);
     if (S.settings.autohide) App.hideSidebar();
+    this.reportSessions();
     return tab;
+  },
+  // Android: offene Verbindungen melden – solange welche offen sind, hält ein Vordergrunddienst
+  // (Benachrichtigung) sie im Hintergrund am Leben, sonst kappt Android die Netzverbindungen
+  reportSessions() {
+    if (S.platform !== 'android') return;
+    const n = this.list.filter(t => t !== this.overview).length;
+    if (n === this.reported) return;
+    this.reported = n;
+    invoke('mobile_sessions', {count: n}).catch(e => console.warn('mobile_sessions', e));
   },
   activate(tab) {
     if (this.active && this.active !== tab) { this.active.pane.classList.remove('active'); this.active.deactivate(); }
@@ -156,6 +166,7 @@ const Tabs = {
     if (this.active === tab) { this.active = null; this.activate(this.list[Math.min(i, this.list.length - 1)]); }
     else this.renderBar();
     Broadcast.refresh();
+    this.reportSessions();
   },
   step(d) { const i = this.list.indexOf(this.active); this.activate(this.list[(i + d + this.list.length) % this.list.length]); },
   // Tab aus diesem Fenster entfernen, ohne die Sitzung zu beenden (Umzug in ein anderes Fenster)
@@ -215,7 +226,8 @@ const Tabs = {
       drag.ghost.style.left = (ev.clientX - drag.dx) + 'px';
       drag.ghost.style.top = (ev.clientY - drag.dy) + 'px';
       const br = bar.getBoundingClientRect();
-      drag.out = ev.clientY < br.top - 40 || ev.clientY > br.bottom + 40 || ev.clientX < 0 || ev.clientX > innerWidth;
+      // aus der Leiste gezogen → eigenes Fenster (nur am Desktop; iPadOS/Android haben ein Fenster)
+      drag.out = !isMobile() && (ev.clientY < br.top - 40 || ev.clientY > br.bottom + 40 || ev.clientX < 0 || ev.clientX > innerWidth);
       drag.ghost.classList.toggle('out', drag.out);
       clearMarks(); drag.index = null;
       if (drag.out) return;
@@ -270,7 +282,7 @@ function updateOverview() {
   const n = Tree.selectedNode();
   if (!n) {
     p.append(statusPage({icon: tileUrl('server', accentColor()), title: 'C-Connect',
-      text: `${connections().length} gespeicherte Verbindungen.\nLinks eine Verbindung wählen und mit Doppelklick verbinden, oder über + eine neue anlegen.`}));
+      text: `${connections().length} gespeicherte Verbindungen.\nLinks eine Verbindung wählen und mit ${isMobile() ? 'doppeltem Tippen' : 'Doppelklick'} verbinden, oder über + eine neue anlegen.`}));
     return;
   }
   const btns = [];
@@ -293,6 +305,8 @@ const App = {
     const t = conn.type;
     if (t === 'ssh' || t === 'shell') return Tabs.add(new SshTab(conn));
     if (t === 'sftp') return Tabs.add(new SftpTab(conn));
+    // iPadOS/Android: keine eingebetteten Webansichten – die Seite öffnet im Browser
+    if (t === 'web' && isMobile()) return openExternalUrl(/^[a-z]+:\/\//i.test(conn.host) ? conn.host : 'https://' + conn.host);
     if (t === 'web') return Tabs.add(new WebTab(conn));
     if (t === 'teamviewer') return Tabs.add(new ExtTab(conn, null));
     if (t === 'rdp' || t === 'vnc') {
@@ -301,8 +315,8 @@ const App = {
         pw = await promptBox(`Passwort für ${conn.name}`, `${effConn(conn).user || 'Benutzer'} @ ${conn.host}`, {password: true, okLabel: 'Verbinden'});
         if (pw === null) return;
       } } catch (e) { return toast(String(e)); }
-      const embedded = t === 'rdp' ? S.settings.rdpEmbedded !== false : S.settings.vncEmbedded !== false;
-      return Tabs.add(embedded && !forceWindow ? new GuacTab(conn, pw) : new ExtTab(conn, pw));
+      const embedded = isMobile() || (t === 'rdp' ? S.settings.rdpEmbedded !== false : S.settings.vncEmbedded !== false);
+      return Tabs.add(embedded && (!forceWindow || isMobile()) ? new GuacTab(conn, pw) : new ExtTab(conn, pw));
     }
   },
   openExternal(conn, pw) { Tabs.add(new ExtTab(conn, pw)); },
@@ -479,9 +493,9 @@ const App = {
       {label: 'Neue RDP-Verbindung', icon: 'plus', key: 'Strg+Umschalt+R', action: () => this.newConnection('rdp')},
       {label: 'Neue VNC-Verbindung', icon: 'plus', action: () => this.newConnection('vnc')},
       {label: 'Neue SFTP-Verbindung', icon: 'plus', action: () => this.newConnection('sftp')},
-      {label: 'Neue TeamViewer-Verbindung', icon: 'plus', action: () => this.newConnection('teamviewer')},
+      isMobile() ? null : {label: 'Neue TeamViewer-Verbindung', icon: 'plus', action: () => this.newConnection('teamviewer')},
       {label: 'Neue Web-Oberfläche', icon: 'plus', action: () => this.newConnection('web')},
-      {label: 'Neue lokale Shell', icon: 'plus', action: () => this.newConnection('shell')},
+      isMobile() ? null : {label: 'Neue lokale Shell', icon: 'plus', action: () => this.newConnection('shell')},
       '-',
       {label: 'Neuer Ordner', icon: 'folderplus', action: () => this.newConnection('folder')},
     ]);
@@ -498,6 +512,8 @@ const App = {
 const Win = {
   w: null,
   init() {
+    // iPadOS/Android: das System verwaltet das Fenster (kein Ziehen, keine Fensterknöpfe)
+    if (isMobile()) { $('#wc').remove(); $('#resize').remove(); return; }
     this.w = TAURI.window.getCurrentWindow();
     const mac = S.platform === 'macos', wc = $('#wc');
     document.body.classList.toggle('mac', mac);
@@ -556,10 +572,47 @@ document.addEventListener('keydown', e => {
   }
 }, true);
 
+// iPadOS: langes Drücken öffnet das Kontextmenü wie ein Rechtsklick (WebKit meldet dort kein
+// „contextmenu“; Android tut es selbst). Der Tipp danach löst keinen Klick mehr aus.
+function longPressMenus() {
+  let timer = null, sx = 0, sy = 0, fired = false;
+  document.addEventListener('touchstart', e => {
+    clearTimeout(timer); fired = false;
+    if (e.touches.length !== 1) return;
+    const p = e.touches[0], target = e.target;
+    sx = p.clientX; sy = p.clientY;
+    timer = setTimeout(() => {
+      fired = true;
+      target.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: sx, clientY: sy, button: 2}));
+    }, 500);
+  }, {passive: true});
+  document.addEventListener('touchmove', e => {
+    const p = e.touches[0];
+    if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(timer);
+  }, {passive: true});
+  document.addEventListener('touchend', e => { clearTimeout(timer); if (fired) { e.preventDefault(); fired = false; } });
+  document.addEventListener('touchcancel', () => clearTimeout(timer));
+}
+
+// Android: die Zurück-Taste schließt wie Esc Dialoge, Menüs und die Befehlspalette. Ohne eigene
+// Behandlung beendete sie die App samt allen Verbindungen.
+function androidBack() {
+  const app = window.__TAURI__ && window.__TAURI__.app;
+  if (!app || !app.onBackButtonPress) return;
+  app.onBackButtonPress(() => {
+    // an body, nicht an document (der Kürzel-Handler ruft e.target.closest)
+    document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true}));
+  }).catch(e => console.warn('Zurück-Taste', e));
+}
+
 // ---------- Start ----------
 async function init() {
   const st = await invoke('load_state');
-  document.documentElement.classList.add('look-' + (st.look || st.platform));
+  // Optik je System; iPadOS übernimmt die macOS-Optik (ohne Ampel), Android hat eine eigene (Material 3)
+  const look = st.look || st.platform;
+  document.documentElement.classList.add('look-' + look);
+  if (look === 'ios') document.documentElement.classList.add('look-macos');
+  if (st.platform === 'ios' || st.platform === 'android') document.documentElement.classList.add('mobile');
   Object.assign(S, {data: st.data, settings: st.settings || {}, customThemes: st.customThemes || {}, platform: st.platform,
     rounded: !!st.rounded, configDir: st.configDir, vault: st.vault, bitwarden: st.bitwarden, teamviewer: st.teamviewer, version: st.version, iconNames: st.icons || [], sync: st.sync || {}});
   // Einstellung der bisherigen Version übernehmen („Monospace 11“)
@@ -567,6 +620,11 @@ async function init() {
     const m = S.settings.terminalFont.match(/^(.*?)\s+(\d+)$/);
     S.settings.terminalFontFamily = m ? m[1] : S.settings.terminalFont;
     if (m) S.settings.terminalFontSize = +m[2];
+  }
+  if (isMobile()) {
+    S.settings.autohide = false;   // Ein-/Ausblenden folgt der Maus am Fensterrand – auf Tablets nicht
+    if (S.platform === 'ios') longPressMenus();
+    if (S.platform === 'android') androidBack();
   }
   for (const n of S.iconNames) S.icons[n] = await invoke('icon_url', {name: n});
   applyTheme();

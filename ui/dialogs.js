@@ -189,7 +189,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
   let icon = d.icon || null, color = d.color || null, hasPw = false, keyInfo = {has: false};
 
   const name = h('input', {value: d.name || '', placeholder: 'Name'});
-  const typeSel = selectEl(TYPES, d.type, () => { if (+port.value === DEFAULT_PORTS[lastType]) port.value = DEFAULT_PORTS[typeSel.value]; lastType = typeSel.value; update(); });
+  const typeSel = selectEl(connTypes(d.type), d.type, () => { if (+port.value === DEFAULT_PORTS[lastType]) port.value = DEFAULT_PORTS[typeSel.value]; lastType = typeSel.value; update(); });
   let lastType = d.type;
   const host = h('input', {value: d.host || ''});
   const port = h('input', {type: 'number', min: 1, max: 65535, value: d.port || DEFAULT_PORTS[d.type] || 22, style: {maxWidth: '120px'}});
@@ -332,7 +332,12 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
   // --- SSH-Schlüssel ---
   // „Aus der Schlüsselverwaltung“ nur mit Plugin „SSH-Schlüssel“ (oder wenn die Verbindung es schon nutzt)
   const libOn = Plugins.on('sshkeys') || d.keyMode === 'library';
-  const keyMode = selectEl([['none', 'Keiner (Agent/Passwort)'], ...(libOn ? [['library', 'Aus der Schlüsselverwaltung']] : []), ['file', 'Schlüsseldatei'], ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'], ['bitwarden', 'Bitwarden SSH-Agent']], d.keyMode, () => update());
+  // iPadOS/Android: kein SSH-Agent, und Dateien aus der Dateiauswahl sind nur kurz lesbar –
+  // dort nur eingebettete Schlüssel und die Schlüsselverwaltung (vorhandene Einträge bleiben wählbar)
+  const mob = isMobile(), keep = m => !mob || d.keyMode === m;
+  const keyMode = selectEl([['none', mob ? 'Keiner (Passwort)' : 'Keiner (Agent/Passwort)'], ...(libOn ? [['library', 'Aus der Schlüsselverwaltung']] : []),
+    keep('file') ? ['file', 'Schlüsseldatei'] : null, ['embedded', 'Eingebettet (im Speicher für Zugangsdaten)'],
+    keep('bitwarden') ? ['bitwarden', 'Bitwarden SSH-Agent'] : null].filter(Boolean), d.keyMode, () => update());
   const libSel = h('select', {onchange: () => updatePushRow()});
   function fillLibSel(sel) {
     clear(libSel).append(h('option', {value: ''}, sshKeys().length ? 'Schlüssel wählen …' : 'Noch keine Schlüssel – „Neu …“ oder „Importieren …“'),
@@ -523,7 +528,7 @@ function itemDialog(node, kind, parentColor, onSave, parentFolder, preset = null
   async function exportKey() {
     const f = await dlg.save({defaultPath: 'id_c-connect'});
     if (!f) return;
-    try { await withUnlock(() => invoke('key_export', {id: d.id, path: f})); toast('Gespeichert: ' + f); }
+    try { await withUnlock(() => invoke('key_export', {id: d.id, path: f})); toast(shownPath(f) ? 'Gespeichert: ' + f : 'Gespeichert'); }
     catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); }
   }
   async function removeKey() {
@@ -809,7 +814,7 @@ function parseQuickAddress(type, text) {
   return {host, port, user, domain};
 }
 function quickConnectDialog() {
-  const types = TYPES;
+  const types = connTypes();
   const last = localStorage.getItem('vm.quickType');
   const typeSel = selectEl(types, types.some(([k]) => k === last) ? last : 'ssh', () => update());
   const addr = h('input', {value: localStorage.getItem('vm.quickAddr.' + typeSel.value) || '', spellcheck: false, autocapitalize: 'off', autocorrect: 'off'});

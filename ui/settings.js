@@ -21,7 +21,9 @@ function setSetting(k, v) { S.settings[k] = v; saveSettings(); }
 // Seiten der Einstellungen: [id, Titel, Symbol]. Installierte Plugins bringen eigene mit (hinter „Plugins“).
 function prefsPages() {
   return [['look', 'Darstellung', 'appearance'], ['conns', 'Verbindungen', 'link'], ['creds', 'Zugangsdaten', 'key'],
-    ['plugins', 'Plugins', 'puzzle'], ...Plugins.pages(), ['data', 'Daten', 'archive'], ['sync', 'Synchronisation', 'refresh']];
+    ['plugins', 'Plugins', 'puzzle'], ...Plugins.pages(), ['data', 'Daten', 'archive'],
+    // Sync-Datei: unter iPadOS/Android (noch) nicht – Dateien liegen dort in der Sandbox der App
+    isMobile() ? null : ['sync', 'Synchronisation', 'refresh']].filter(Boolean);
 }
 
 function openPreferences(page = 'look', editTheme = null, onClose = null) {
@@ -80,8 +82,9 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
       group('Aussehen', null, row('Theme', 'Farben für Oberfläche und Terminal', themeSel)),
       group('Eigene Themes', null, ...own),
       group('Seitenleiste', null,
-        row('Automatisch ausblenden', 'Erscheint, wenn die Maus an den linken Fensterrand fährt', switchEl(!!S.settings.autohide, v => { setSetting('autohide', v); App.applyLayout(); syncAuto(); })),
-        ...autoRows,
+        // Ausblenden folgt der Maus am Fensterrand – auf Tablets nicht sinnvoll
+        isMobile() ? null : row('Automatisch ausblenden', 'Erscheint, wenn die Maus an den linken Fensterrand fährt', switchEl(!!S.settings.autohide, v => { setSetting('autohide', v); App.applyLayout(); syncAuto(); })),
+        ...(isMobile() ? [] : autoRows),
         row('Breite', 'In Pixeln – auch durch Ziehen am rechten Rand der Leiste', width)),
       group('Terminal', 'Standard für alle SSH-Verbindungen, gilt sofort auch für offene Tabs. Einzelne Verbindungen können Farben, Schrift und Cursor abweichend festlegen (Verbindung bearbeiten › Terminal).',
         row('Schriftart', 'Name der Schrift, z. B. „Source Code Pro“ oder „monospace“', fontFam),
@@ -169,11 +172,13 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
       group('SSH', null,
         row('SFTP-Dateibereich neben dem Terminal', 'Standard für alle SSH-Verbindungen (einzelne Verbindungen können „immer“ oder „nie“ festlegen). Wirkt sofort, auch auf offene SSH-Tabs.',
           switchEl(S.settings.sftpWithSsh !== false, v => { setSetting('sftpWithSsh', v); for (const t of Tabs.list) if (t.setFiles) t.setFiles(t.wantsFiles()); })),
-        row('Standard-SSH-Agent', 'Für Verbindungen ohne eigenen Schlüssel',
+        // iPadOS/Android: kein SSH-Agent auf dem Gerät
+        isMobile() ? null : row('Standard-SSH-Agent', 'Für Verbindungen ohne eigenen Schlüssel',
           selectEl([['system', S.platform === 'windows' ? 'System (OpenSSH-Agent)' : 'System ($SSH_AUTH_SOCK)'], ['bitwarden', 'Bitwarden']], S.settings.sshAgent || 'system', v => setSetting('sshAgent', v)))),
-      group('RDP und VNC', 'Beim Programmstart immer: im Tab, ohne Vollbild. Änderungen hier gelten bis zum Beenden.',
-        row('RDP im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.rdpEmbedded !== false, v => setSetting('rdpEmbedded', v))),
-        row('VNC im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.vncEmbedded !== false, v => setSetting('vncEmbedded', v))),
+      group('RDP und VNC', isMobile() ? null : 'Beim Programmstart immer: im Tab, ohne Vollbild. Änderungen hier gelten bis zum Beenden.',
+        // iPadOS/Android: immer im Tab (externe Programme gibt es dort nicht)
+        isMobile() ? null : row('RDP im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.rdpEmbedded !== false, v => setSetting('rdpEmbedded', v))),
+        isMobile() ? null : row('VNC im Tab anzeigen', 'Eingebaut – kein guacd oder Docker nötig', switchEl(S.settings.vncEmbedded !== false, v => setSetting('vncEmbedded', v))),
         row('RDP-Darstellung', '„Schnell“ lässt Hintergrundbild, Animationen und Fensterinhalt beim Ziehen weg – deutlich flüssiger. Gilt ab der nächsten Verbindung.',
           selectEl([['fast', 'Schnell'], ['full', 'Vollständig']], S.settings.rdpQuality || 'fast', v => setSetting('rdpQuality', v))),
         row('RDP/VNC im Vollbild öffnen', 'Verlassen mit Strg+Alt+Enter', switchEl(!!S.settings.rdpFullscreen, v => setSetting('rdpFullscreen', v)))));
@@ -186,7 +191,7 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
       S.vault = await invoke('vault_status');
       updateVaultButton();
       const v = S.vault;
-      const storeSel = selectEl([['keyring', S.platform === 'windows' ? 'Windows-Anmeldeinformationen' : S.platform === 'macos' ? 'macOS-Schlüsselbund' : 'GNOME-Schlüsselbund'], ['vault', 'Eigener Tresor (verschlüsselte Datei)']],
+      const storeSel = selectEl([['keyring', storeName()], ['vault', 'Eigener Tresor (verschlüsselte Datei)']],
         v.backend, async want => { const ok = await switchStore(want === 'vault'); if (!ok) storeSel.value = S.vault.backend; render(); });
       const lockBtn = h('button', {onclick: async () => {
         if (v.unlocked) { S.vault = await invoke('vault_lock'); updateVaultButton(); } else await unlockVault();
@@ -268,6 +273,6 @@ function openPreferences(page = 'look', editTheme = null, onClose = null) {
       link('Konfiguration importieren …', '.vmexport oder Verbindungs-JSON', 'upload', () => { m.close(); importConfig(); }),
       link('Konfiguration exportieren …', 'Als .vmexport, mit der Windows/Mac-Version austauschbar', 'save', () => { m.close(); exportConfig(); }),
       link('Nur Verbindungen als JSON exportieren …', null, 'save', () => { m.close(); exportJson(); }),
-      link('Konfigurationsordner öffnen', null, 'files', () => invoke('open_path', {path: S.configDir}).catch(e => toast(String(e))))));
+      isMobile() ? null : link('Konfigurationsordner öffnen', null, 'files', () => invoke('open_path', {path: S.configDir}).catch(e => toast(String(e))))));
   }
 }

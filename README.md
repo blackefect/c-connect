@@ -6,7 +6,7 @@
 [![Version](https://img.shields.io/github/v/release/blackefect/c-connect?label=Version)](https://github.com/blackefect/c-connect/releases/latest)
 [![Lizenz: MIT](https://img.shields.io/github/license/blackefect/c-connect?label=Lizenz)](LICENSE)
 
-Verbindungsmanager für Admins: SSH mit SFTP, RDP und VNC im Tab, Web-Oberflächen, TeamViewer und lokale Shells in einem Fenster – mit Passworttresor und Sync-Datei. Für Linux, Windows und macOS (Apple Silicon), gebaut mit Rust und Tauri 2. Bis Version 2.5 hieß das Programm „Verbindungsmanager“.
+Verbindungsmanager für Admins: SSH mit SFTP, RDP und VNC im Tab, Web-Oberflächen, TeamViewer und lokale Shells in einem Fenster – mit Passworttresor und Sync-Datei. Für Linux, Windows und macOS (Apple Silicon), dazu Android-Tablets, gebaut mit Rust und Tauri 2. Bis Version 2.5 hieß das Programm „Verbindungsmanager“.
 
 ## Funktionen
 
@@ -38,6 +38,7 @@ Alle Pakete hängen am [neuesten Release](https://github.com/blackefect/c-connec
 | Arch, Manjaro | `….pkg.tar.zst` | `sudo pacman -U <Datei>` |
 | Flatpak | `…_x86_64.flatpak` | `flatpak install --user ./<Datei>` |
 | andere Linux | `…_amd64.AppImage` | `chmod +x <Datei>` und starten |
+| Android (Tablets) | `…_android-arm64.apk` | Datei auf dem Tablet öffnen und *Installieren* erlauben (nicht aus dem Play Store) |
 
 Den neuesten, noch nicht freigegebenen Stand gibt es als Vorabversion
 [Entwicklungsstand](https://github.com/blackefect/c-connect/releases/tag/entwicklungsstand).

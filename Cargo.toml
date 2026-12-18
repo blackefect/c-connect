@@ -4,6 +4,12 @@ version = "2.12.1"
 description = "SSH-, SFTP-, RDP-, VNC-, TeamViewer- und Web-Verbindungen verwalten"
 license = "MIT"
 edition = "2024"
+default-run = "c-connect"
+
+# Bibliothek für iPadOS (staticlib) und Android (cdylib); das Desktop-Programm (src/main.rs) nutzt sie als rlib
+[lib]
+name = "c_connect_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 aes-gcm = "0.11.1"
@@ -11,7 +17,6 @@ base64 = "0.23.1"
 chrono = "0.4.45"
 dirs = "7.0.0"
 hmac = "0.13.0"
-portable-pty = "0.9.0"
 rand = "0.10.4"
 russh = "0.65.4"
 russh-sftp = "4.0.0"
@@ -20,7 +25,6 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
-shell-words = "1.1"
 tauri = { version = "2.13.0", features = ["unstable"] }
 tauri-plugin-clipboard-manager = "2.5.0"
 tauri-plugin-dialog = "2.9.0"
@@ -34,8 +38,25 @@ secret-service = { version = "6.0.0", default-features = false, features = ["rt-
 webkit2gtk = "3.1.0"
 gtk = "0.19"
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 keyring = { version = "4.2.0", default-features = false, features = ["v1", "windows-native-keyring-store", "apple-native-keyring-store"] }
+
+# iPadOS und Android: Schlüsselbund direkt über keyring-core (keyring v1 kennt beide nicht)
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+keyring-core = "1.1"
+# Dateien aus der Dateiauswahl (content://, file://) öffnen; kommt ohnehin mit tauri-plugin-dialog
+tauri-plugin-fs = "2.8.0"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["protected"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2.0.0"
+
+# lokale Shell nur am Desktop
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+portable-pty = "0.9.0"
+shell-words = "1.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

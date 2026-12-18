@@ -1146,3 +1146,250 @@ body.mac:not(.side-hidden):not(.autohide) #wc-left { display: none; }
 :root.look-linux .prefs nav button.active { background: var(--sel); color: var(--fg); font-weight: 700; }
 :root.look-linux .toast { background: color-mix(in srgb, #1e1e22 92%, transparent); padding: 10px 20px; font-size: 14px; }
 :root.look-linux.dark .toast { background: color-mix(in srgb, #4a4a50 94%, transparent); }
+
+/* ---------- iPadOS und Android: gemeinsam für Tablets ----------
+   Kein eigenes Fenster (keine Fensterknöpfe, kein Ziehen), Bedienung per Touch: nichts Markierbares
+   außer Feldern und Terminal, keine Effekte, die nur mit der Maus erreichbar sind (Hover, Ziehgriff),
+   Tastenleiste unter dem Terminal. Ränder des Systems: iPadOS über die sicheren Bereiche,
+   Android rückt die Webansicht selbst ein (MainActivity.kt). */
+:root.mobile { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+:root.mobile body { overscroll-behavior: none; touch-action: manipulation;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+:root.mobile input, :root.mobile textarea, :root.mobile .xterm, :root.mobile pre { -webkit-user-select: text; user-select: text; }
+:root.mobile #app { box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+:root.mobile #grip, :root.mobile #edge { display: none; }
+:root.mobile .tab .tx { opacity: 1; }
+.term-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.term-col > .term-wrap { flex: 1; }
+.term-keys { display: flex; align-items: center; gap: 6px; flex: none; padding: 6px 8px; overflow-x: auto;
+  background: var(--side); border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); scrollbar-width: none; }
+.term-keys::-webkit-scrollbar { display: none; }
+.term-keys .tk { flex: none; min-width: 46px; height: 38px; padding: 0 12px; justify-content: center; border-radius: 9px;
+  background: var(--card); color: var(--fg); font-size: 15px; font-weight: 600; box-shadow: 0 1px 0 rgba(0,0,0,.14), 0 0 0 .5px rgba(0,0,0,.08); }
+.term-keys .tk svg.i { width: 18px; height: 18px; }
+.term-keys .tk.on { background: var(--accent); color: var(--accent-fg); }
+.term-keys .tk-sep { flex: none; width: 1px; height: 24px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.term-keys .spacer { flex: 1; min-width: 6px; }
+
+/* ---------- iPadOS: macOS-Optik (Block oben, :root.look-macos) mit Touch-Größen ----------
+   Ohne Ampel; Kopfleiste, Kapseln und Zeilen etwas größer (Fingerbedienung), Schrift 15 px wie in
+   iPad-Apps, die Seitenleiste schwebt wie unter macOS. */
+:root.look-ios { --toolbar-h: 58px; }
+:root.look-ios body { font-size: 15px; }
+:root.look-ios #side-head { height: 42px; }
+:root.look-ios #side-head button.icon { width: 40px; height: 36px; justify-content: center; }
+:root.look-ios #side-foot { height: 50px; }
+:root.look-ios #side-foot button.icon { width: 44px; height: 40px; justify-content: center; }
+:root.look-ios .section-label { font-size: 13px; }
+:root.look-ios .node { height: 40px; border-radius: 10px; }
+:root.look-ios #title { font-size: 17px; }
+:root.look-ios #subtitle { font-size: 13px; }
+:root.look-ios #sidebar-btn, :root.look-ios #pluginbar, :root.look-ios #header .tool-group, :root.look-ios #search-box { height: 42px; }
+:root.look-ios #sidebar-btn { width: 42px; }
+:root.look-ios #header .tool-group button.icon, :root.look-ios #pluginbar .pl-manage { width: 40px; height: 36px; }
+:root.look-ios #header button.icon svg.i { width: 20px; height: 20px; }
+:root.look-ios .pl-btn { height: 36px; min-width: 40px; font-size: 15px; }
+:root.look-ios #pluginbar.compact .pl-btn, :root.look-ios #pluginbar.squeeze .pl-btn { width: 40px; }
+:root.look-ios .pl-btn .pl-tile svg.i { width: 20px; height: 20px; }
+:root.look-ios #search-box #search-field { font-size: 15px; }
+:root.look-ios #tabbar { height: 42px; padding: 4px; }
+:root.look-ios .tab .tt { font-size: 14px; }
+:root.look-ios .tab .tx { padding: 6px; }
+:root.look-ios .tab .tx svg.i { width: 14px; height: 14px; }
+:root.look-ios .popover .mi { min-height: 42px; padding: 0 14px; font-size: 15px; }
+:root.look-ios .popover .mi .k { display: none; }
+:root.look-ios .modal .mhead h2 { font-size: 17px; }
+:root.look-ios .row { min-height: 52px; }
+:root.look-ios .row .label .s { font-size: 13px; }
+:root.look-ios .switch { width: 51px; height: 31px; }
+:root.look-ios .switch span::after { width: 27px; height: 27px; }
+:root.look-ios .switch input:checked + span::after { transform: translateX(20px); }
+:where(:root.look-ios) button { min-height: 36px; }
+:where(:root.look-ios) input[type=text], :where(:root.look-ios) input[type=password], :where(:root.look-ios) input[type=number],
+:where(:root.look-ios) input[type=search], :where(:root.look-ios) input:not([type]), :where(:root.look-ios) select { min-height: 36px; font-size: 15px; }
+:root.look-ios .toast { font-size: 15px; padding: 11px 22px; }
+
+/* ---------- Android: Material 3 (Tablets) ----------
+   Farben nach Material 3 (Google-Farbschema, nur Theme „System“; eigene Themes setzen --bg … direkt),
+   obere App-Leiste 64 px, Navigationsleiste (Seitenleiste) mit Kapsel-Auswahl, Knöpfe als Kapseln
+   (gefüllt bzw. umrandet), Felder umrandet, Schalter 52×32, Tabs mit Unterstrich, Dialoge mit Radius 28,
+   Hinweise als Snackbar. Grundelemente über :where() wie im Linux-Block. */
+:root.look-android {
+  --bg: #f8fafd; --fg: #1f1f1f; --side: #f0f4f9; --card: #ffffff; --accent: #0b57d0; --accent-fg: #ffffff;
+  --border: #c4c7c5; --dim: #444746; --hover: rgba(31,31,31,.08); --sel: #c2e7ff; --sel-fg: #001d35;
+  --danger: #b3261e; --field: transparent; --outline: #747775; --tonal: #d3e3fd; --tonal-fg: #041e49;
+  --line: #c4c7c5; --dlg: #f0f4f9; --menu: #f0f4f9; --snack: #303030; --snack-fg: #f2f2f2;
+  --shadow: none; --pop-shadow: 0 1px 2px rgba(0,0,0,.3), 0 2px 6px 2px rgba(0,0,0,.15);
+  --r-s: 8px; --r: 12px; --r-l: 16px; --r-xl: 28px; --toolbar-h: 64px;
+}
+:root.look-android.dark {
+  --bg: #131314; --fg: #e3e3e3; --side: #1e1f20; --card: #282a2c; --accent: #a8c7fa; --accent-fg: #062e6f;
+  --border: #444746; --dim: #c4c7c5; --hover: rgba(227,227,227,.08); --sel: #004a77; --sel-fg: #c2e7ff;
+  --danger: #f2b8b5; --outline: #8e918f; --tonal: #0842a0; --tonal-fg: #d3e3fd;
+  --line: #444746; --dlg: #1e1f20; --menu: #282a2c; --snack: #e3e3e3; --snack-fg: #303030;
+  --pop-shadow: 0 1px 2px rgba(0,0,0,.3), 0 2px 6px 2px rgba(0,0,0,.15);
+}
+:root.look-android body { font: 14px/1.43 Roboto, "Google Sans", "Noto Sans", system-ui, sans-serif; letter-spacing: .01em; }
+:root.look-android .mono { font-family: "Roboto Mono", "Droid Sans Mono", "Noto Sans Mono", monospace; }
+
+/* Knöpfe: Kapseln, 40 px hoch; Standard umrandet, „suggested“ gefüllt, Symbolknöpfe rund */
+:where(:root.look-android) button { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--outline);
+  border-radius: 999px; min-height: 40px; padding: 0 24px; font-weight: 500; letter-spacing: .01em; }
+:where(:root.look-android) button:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+:where(:root.look-android) button:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+:where(:root.look-android) button.icon, :where(:root.look-android) button.flat { box-shadow: none; color: var(--dim); }
+:where(:root.look-android) button.icon { min-width: 40px; min-height: 40px; padding: 0 8px; justify-content: center; }
+:where(:root.look-android) button.icon:hover, :where(:root.look-android) button.flat:hover { background: var(--hover); }
+:where(:root.look-android) button.icon:active, :where(:root.look-android) button.flat:active { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+:where(:root.look-android) button.suggested { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+:where(:root.look-android) button.suggested:hover { background: color-mix(in srgb, var(--accent) 92%, var(--accent-fg)); box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
+:where(:root.look-android) button.destructive { background: var(--danger); color: #fff; box-shadow: none; }
+:where(:root.look-android.dark) button.destructive { color: #601410; }
+:where(:root.look-android) button.big { padding: 0 32px; min-height: 48px; }
+:where(:root.look-android) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Felder: umrandet (Radius 8), Fokus mit 2 px in der Akzentfarbe */
+:where(:root.look-android) input[type=text], :where(:root.look-android) input[type=password], :where(:root.look-android) input[type=number],
+:where(:root.look-android) input[type=search], :where(:root.look-android) input:not([type]), :where(:root.look-android) select,
+:where(:root.look-android) textarea { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); border-radius: 8px;
+  min-height: 44px; padding: 8px 14px; font-size: 15px; }
+:where(:root.look-android) input:focus, :where(:root.look-android) select:focus, :where(:root.look-android) textarea:focus {
+  outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+:where(:root.look-android) input.error { outline: none; box-shadow: inset 0 0 0 2px var(--danger); }
+:where(:root.look-android) select { -webkit-appearance: none; appearance: none; padding-right: 40px;
+  background: transparent url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z' fill='%23444746'/%3E%3C/svg%3E") no-repeat right 10px center / 24px 24px; }
+:where(:root.look-android.dark) select { background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z' fill='%23c4c7c5'/%3E%3C/svg%3E"); }
+:where(:root.look-android) kbd { font-size: 12px; }
+
+/* Schalter wie Material 3: 52×32, aus = umrandet mit kleinem Griff, an = gefüllt mit großem Griff */
+:root.look-android .switch { width: 52px; height: 32px; }
+:root.look-android .switch span { background: color-mix(in srgb, var(--fg) 8%, var(--bg)); box-shadow: inset 0 0 0 2px var(--outline); }
+:root.look-android .switch span::after { width: 16px; height: 16px; left: 8px; top: 8px; background: var(--outline); box-shadow: none;
+  transition: transform .22s var(--ease), width .22s var(--ease), height .22s var(--ease), left .22s var(--ease), top .22s var(--ease); }
+:root.look-android .switch input:checked + span { background: var(--accent); box-shadow: none; }
+:root.look-android .switch input:checked + span::after { width: 24px; height: 24px; left: 4px; top: 4px; background: var(--accent-fg); transform: translateX(20px); }
+
+/* Obere App-Leiste: Fläche wie der Inhalt, ohne Linie, Titel groß */
+:root.look-android #header { background: var(--bg); border-bottom: 0; gap: 4px; padding: 0 12px 0 8px; }
+:root.look-android #title-box { padding: 0 8px; }
+:root.look-android #title { font-size: 22px; font-weight: 400; letter-spacing: 0; }
+:root.look-android #subtitle { font-size: 13px; }
+:root.look-android #header .tool-group { gap: 4px; align-items: center; flex: none; }
+:root.look-android #header button.icon, :root.look-android #side-head button.icon, :root.look-android #pluginbar .pl-manage {
+  width: 48px; height: 48px; min-height: 0; padding: 0; justify-content: center; border-radius: 999px; color: var(--dim); }
+:root.look-android #header button.icon svg.i, :root.look-android #side-head button.icon svg.i, :root.look-android #pluginbar .pl-manage svg.i {
+  width: 22px; height: 22px; stroke-width: 1.8; }
+:root.look-android #header button.icon.on { background: var(--sel); color: var(--sel-fg); }
+:root.look-android #pluginbar { gap: 4px; }
+:root.look-android #pluginbar::after { display: none; }
+:root.look-android .pl-btn { height: 40px; min-width: 48px; justify-content: center; padding: 0 16px 0 12px; gap: 8px; border-radius: 999px;
+  color: var(--dim); font-size: 14px; font-weight: 500; }
+:root.look-android #pluginbar.compact .pl-btn, :root.look-android #pluginbar.squeeze .pl-btn { padding: 0; width: 48px; height: 48px; }
+:root.look-android .pl-btn:hover { background: var(--hover); }
+:root.look-android .pl-btn.on { background: var(--sel); color: var(--sel-fg); box-shadow: none; }
+:root.look-android .pl-btn .pl-tile { width: 22px; height: 22px; background: none; box-shadow: none; color: inherit; border-radius: 0; }
+:root.look-android .pl-btn .pl-tile svg.i { width: 22px; height: 22px; stroke-width: 1.8; }
+:root.look-android .pl-btn.off { color: color-mix(in srgb, var(--fg) 38%, transparent); }
+:root.look-android .pl-btn.off .pl-tile { filter: none; opacity: 1; }
+:root.look-android .pl-btn.off .pl-l { opacity: 1; }
+
+/* Suchleiste: Kapsel auf getönter Fläche */
+:root.look-android #search-box { flex-basis: 260px; height: 48px; padding: 0 16px; gap: 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--side)); box-shadow: none; }
+:root.look-android #search-box > svg.i { width: 22px; height: 22px; color: var(--dim); }
+:root.look-android #search-box #search-field { font-size: 16px; }
+:root.look-android #search-box:focus-within { background: color-mix(in srgb, var(--accent) 10%, var(--side)); box-shadow: none; outline: 0; }
+
+/* Navigationsleiste: eigene Fläche, Zeilen als Kapseln (48 px), Auswahl in der Sekundärfarbe;
+   „+“ als getönter Aktionsknopf */
+:root.look-android #sidebar { border-right: 0; }
+:root.look-android #side-head { height: 72px; padding: 0 12px; }
+:root.look-android #side-head #add-btn { width: 56px; height: 56px; border-radius: 16px; background: var(--tonal); color: var(--tonal-fg);
+  box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15); }
+:root.look-android #side-head #add-btn svg.i { width: 24px; height: 24px; stroke-width: 2; }
+:root.look-android #side-foot { border-top: 0; height: 64px; padding: 0 12px; gap: 4px; }
+:root.look-android #side-foot button.icon { width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 999px; justify-content: center; }
+:root.look-android #side-foot button.icon svg.i { width: 22px; height: 22px; }
+:root.look-android .section-label { font-size: 14px; font-weight: 500; padding: 8px 28px 8px; }
+:root.look-android #tree { padding: 0 12px 8px; }
+:root.look-android .node { height: 48px; border-radius: 999px; padding: 0 16px 0 12px; margin: 0 0 2px; gap: 10px; font-size: 14px; font-weight: 500; }
+:root.look-android .node img.ni, :root.look-android .node .ni { width: 22px; height: 22px; }
+:root.look-android .node:hover:not(.sel) { background: var(--hover); }
+:root.look-android .node.sel, :root.look-android #tree:focus-within .node.sel { background: var(--sel); color: var(--sel-fg); }
+:root.look-android #tree:focus-within .node.sel .tw, :root.look-android .node.sel .tw { color: var(--sel-fg); }
+:root.look-android #tree:focus-within .node.sel .ni.fm { background-color: var(--c); }
+
+/* Tabs wie Material-3-Registerkarten: Text, Unterstrich in der Akzentfarbe, Linie zum Inhalt */
+:root.look-android #tabbar { height: 48px; padding: 0 8px; gap: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+:root.look-android .tab { border-radius: 0; min-width: 140px; padding: 0 36px 0 20px; color: var(--dim); background: none; box-shadow: none; }
+:root.look-android .tab:hover { background: var(--hover); }
+:root.look-android .tab.active { color: var(--accent); background: linear-gradient(var(--accent), var(--accent)) center bottom / calc(100% - 24px) 3px no-repeat;
+  box-shadow: none; }
+:root.look-android .tab .tt { font-size: 14px; font-weight: 500; }
+:root.look-android .tab .tx { left: auto; right: 6px; padding: 6px; }
+:root.look-android .tab .tx svg.i { width: 14px; height: 14px; }
+:root.look-android .tab.overview { flex: 0 0 56px; min-width: 56px; padding: 0; }
+:root.look-android .tab img, :root.look-android .tab .ti { width: 18px; height: 18px; }
+
+/* Menüs: Fläche „surface container“, Zeilen 48 px */
+:root.look-android .popover { border-radius: 12px; background: var(--menu); box-shadow: var(--pop-shadow); padding: 8px 0; }
+:root.look-android .popover .mi { border-radius: 0; min-height: 48px; padding: 0 16px; gap: 12px; font-size: 14px; }
+:root.look-android .popover .mi svg.i { width: 20px; height: 20px; color: var(--dim); }
+:root.look-android .popover .mi:hover { background: var(--hover); color: inherit; }
+:root.look-android .popover .mi .k { display: none; }
+:root.look-android .cp { border-radius: 28px; background: var(--menu); box-shadow: var(--pop-shadow); }
+:root.look-android .cp-item { border-radius: 999px; min-height: 52px; }
+:root.look-android .cp-item.sel { background: var(--sel); color: var(--sel-fg); }
+:root.look-android .cp-item.sel .cp-l .t b { color: inherit; text-decoration: underline; }
+:root.look-android .cp-item.sel .cp-l .s, :root.look-android .cp-item.sel .cp-tag { color: inherit; opacity: .8; }
+:root.look-android .cmd-item.active, :root.look-android .ipam-item.active { background: var(--sel); color: var(--sel-fg); }
+:root.look-android .ipam-item.active .ipam-bar { background: color-mix(in srgb, var(--sel-fg) 15%, transparent); }
+:root.look-android .ipam-item.active .ipam-bar > div { background: var(--accent); }
+:root.look-android .ipam-item.active .ipam-bar.warn > div { background: var(--warn); }
+:root.look-android .ipam-item.active .ipam-bar.crit > div { background: var(--danger); }
+
+/* Dialoge wie Material 3: Radius 28, getönte Fläche, Titel 24 px, Knöpfe rechts */
+:root.look-android .modal-back { background: rgba(0,0,0,.32); backdrop-filter: none; }
+:root.look-android .modal { background: var(--dlg); border-radius: 28px; box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.3); }
+:root.look-android .modal .mhead { padding: 20px 16px 8px 24px; min-height: 56px; }
+:root.look-android .modal .mhead h2 { font-size: 22px; font-weight: 400; text-align: left; padding-left: 0; }
+:root.look-android .modal .mhead button.icon { width: 40px; height: 40px; padding: 0; }
+:root.look-android .modal .mhead button.icon svg.i { width: 20px; height: 20px; }
+:root.look-android .modal .mfoot { gap: 8px; padding: 16px 24px 24px; }
+:root.look-android .modal .mfoot button:not(.suggested):not(.destructive) { box-shadow: none; }
+:root.look-android .modal.alert { width: min(420px, 100%); }
+:root.look-android .alert .mhead { padding-top: 24px; }
+:root.look-android .alert .mhead h2 { font-size: 24px; text-align: left; }
+:root.look-android .alert .mbody { font-size: 14px; color: var(--dim); padding: 0 24px 8px; text-align: left; }
+:root.look-android .alert .mfoot { flex-direction: row; justify-content: flex-end; flex-wrap: wrap; }
+:root.look-android .alert .mfoot button { width: auto; flex: none; }
+:root.look-android .group > h3, :root.look-android .pl-head h3 { font-size: 14px; font-weight: 500; color: var(--accent); margin-bottom: 8px; }
+:root.look-android .group > .desc, :root.look-android .pl-head .desc { font-size: 13px; }
+:root.look-android .rows { background: var(--card); box-shadow: none; border-radius: 16px; }
+:root.look-android .row { min-height: 56px; padding: 8px 16px; }
+:root.look-android .row + .row::before { left: 16px; right: 16px; border-top-color: color-mix(in srgb, var(--line) 70%, transparent); }
+:root.look-android .row .label .t { font-size: 15px; }
+:root.look-android .row .label .s { font-size: 13px; }
+:root.look-android .row.clickable:hover { background: var(--hover); }
+:root.look-android .prefs nav { border-bottom-color: var(--line); gap: 4px; }
+:root.look-android .prefs nav button { font-size: 12px; font-weight: 500; min-width: 0; padding: 4px 12px; border-radius: 16px;
+  color: var(--dim); box-shadow: none; }
+:root.look-android .prefs nav button.active { background: var(--sel); color: var(--sel-fg); }
+:root.look-android .toast { background: var(--snack); color: var(--snack-fg); border-radius: 8px; padding: 14px 16px; font-size: 14px;
+  backdrop-filter: none; box-shadow: 0 2px 6px 2px rgba(0,0,0,.15), 0 1px 2px rgba(0,0,0,.3); }
+:root.look-android .term-keys { gap: 8px; padding: 8px 12px; background: var(--side); }
+:root.look-android .term-keys .tk { height: 40px; border-radius: 8px; background: transparent; color: var(--fg); font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--outline); }
+:root.look-android .term-keys .tk.on { background: var(--sel); color: var(--sel-fg); box-shadow: none; }
+/* RDP/VNC auf Tablets: Gesten statt Browser-Scrollen, unsichtbares Feld für die Bildschirmtastatur,
+   Tastenleiste nur zusammen mit dem Bild (nicht unter Status- und Zertifikatsseite) */
+:root.mobile .guac { touch-action: none; }
+.guac-sink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; margin: 0;
+  resize: none; pointer-events: none; font-size: 16px; background: transparent; color: transparent; caret-color: transparent; }
+.term-col:has(> .guac[style*="display: none"]) { display: none; }
+/* lange Zeichenketten (Fingerabdrücke, Pfade) in schmalen Dialogen umbrechen; Dateileiste einzeilig */
+:root.mobile .modal .mbody { overflow-wrap: anywhere; }
+:root.look-android .files .ftool { gap: 2px; padding: 4px 8px; }
+:root.look-android .files .ftool button.icon { min-width: 32px; padding: 4px; }
+:root.look-android .files .ftool svg.i { width: 18px; height: 18px; }

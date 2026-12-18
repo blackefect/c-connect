@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::Manager;
+#[cfg(desktop)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
@@ -20,6 +21,7 @@ pub enum GuacEvent {
     Error { message: String },
 }
 
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn encode(elements: &[&str]) -> String {
     let parts: Vec<String> = elements.iter().map(|e| format!("{}.{}", e.chars().count(), e)).collect();
     parts.join(",") + ";"
@@ -54,6 +56,7 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(|x| x.as_str()).unwrap_or("")
 }
 
+#[cfg(desktop)]
 /// Pfad des mitgelieferten Hilfsprogramms vm-remote (RDP/VNC)
 fn helper_path() -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) { "vm-remote.exe" } else { "vm-remote" };
@@ -79,11 +82,6 @@ fn helper_path() -> Option<std::path::PathBuf> {
 pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Option<String>,
                  width: u32, height: u32, dpi: u32, events: Channel<GuacEvent>) {
     let state = app.state::<AppState>();
-    let Some(helper) = helper_path() else {
-        let _ = events.send(GuacEvent::Error { message:
-            "Das RDP/VNC-Modul (vm-remote) fehlt. Bitte C-Connect neu installieren.".into() });
-        return;
-    };
     let kind = if s(&conn, "type") == "vnc" { "vnc" } else { "rdp" };
     let token = uuid::Uuid::new_v4().simple().to_string();
     let default_port = if kind == "vnc" { 5900 } else { 3389 };
@@ -96,6 +94,28 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         "wsToken": token,
         "certPin": s(&conn, "rdpCert"),
     });
+    // Tab schließen = Sender entfernen → Sitzung trennen
+    let (tx, rx) = mpsc::unbounded_channel::<String>();
+    state.guac.lock().unwrap().insert(tab.clone(), tx);
+    #[cfg(desktop)]
+    let reason = run_helper(params, &token, rx, &events).await;
+    #[cfg(mobile)]
+    let reason = run_library(params, &token, rx, &events).await;
+    state.guac.lock().unwrap().remove(&tab);
+    if let Some(reason) = reason {
+        let _ = events.send(GuacEvent::Closed { reason });
+    }
+}
+
+/// Desktop: Hilfsprogramm vm-remote je Tab starten. None = nicht gestartet (Fehler gemeldet).
+#[cfg(desktop)]
+async fn run_helper(params: Value, token: &str, mut rx: mpsc::UnboundedReceiver<String>,
+                    events: &Channel<GuacEvent>) -> Option<String> {
+    let Some(helper) = helper_path() else {
+        let _ = events.send(GuacEvent::Error { message:
+            "Das RDP/VNC-Modul (vm-remote) fehlt. Bitte C-Connect neu installieren.".into() });
+        return None;
+    };
     // Meldungen des Moduls (ohne Passwörter) für die Fehlersuche: ~/.cache/verbindungsmanager/vm-remote.log
     let log = dirs::cache_dir().map(|d| d.join("verbindungsmanager")).and_then(|d| {
         std::fs::create_dir_all(&d).ok()?;
@@ -110,20 +130,18 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         Ok(c) => c,
         Err(e) => {
             let _ = events.send(GuacEvent::Error { message: format!("RDP/VNC-Modul lässt sich nicht starten ({}): {e}", helper.display()) });
-            return;
+            return None;
         }
     };
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
     if stdin.write_all(format!("{params}\n").as_bytes()).await.is_err() {
         let _ = events.send(GuacEvent::Error { message: "RDP/VNC-Modul antwortet nicht.".into() });
-        return;
+        return None;
     }
 
     // Das Modul meldet seinen WebSocket-Port in der ersten Zeile; danach läuft alles direkt
     // zwischen Oberfläche und Modul. Hier bleibt nur: Tab schließen → „disconnect“, Ende melden.
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    state.guac.lock().unwrap().insert(tab.clone(), tx);
     let mut first = Vec::new();
     let mut byte = [0u8; 1];
     let port = loop {
@@ -158,8 +176,120 @@ pub async fn run(app: tauri::AppHandle, tab: String, conn: Value, password: Opti
         }
     };
     let _ = child.start_kill();
-    state.guac.lock().unwrap().remove(&tab);
-    let _ = events.send(GuacEvent::Closed { reason });
+    Some(reason)
+}
+
+/// iPadOS/Android: vm-remote als Bibliothek in der App (C-Schnittstelle `vmr_*`, remote/src/lib.rs).
+/// Android: libvm_remote.so neben der App-Bibliothek; iPadOS: VmRemote.framework im App-Bundle.
+#[cfg(mobile)]
+mod lib_api {
+    use std::ffi::{CStr, CString, c_char, c_void};
+
+    pub struct Api {
+        start: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+        port: unsafe extern "C" fn(*const c_void) -> u16,
+        disconnect: unsafe extern "C" fn(*const c_void),
+        wait: unsafe extern "C" fn(*const c_void, u32) -> bool,
+        free: unsafe extern "C" fn(*mut c_void),
+    }
+
+    /// Zeiger auf eine Sitzung der Bibliothek (nur über die C-Schnittstelle benutzt)
+    #[derive(Clone, Copy)]
+    pub struct Session(usize);
+
+    fn path() -> CString {
+        #[cfg(target_os = "android")]
+        let p = "libvm_remote.so".to_string();
+        #[cfg(target_os = "ios")]
+        let p = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("Frameworks/VmRemote.framework/VmRemote")))
+            .map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        CString::new(p).unwrap_or_default()
+    }
+
+    fn dl_error() -> String {
+        let e = unsafe { libc::dlerror() };
+        if e.is_null() { "unbekannter Fehler".into() } else { unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned() }
+    }
+
+    fn load() -> Result<Api, String> {
+        let h = unsafe { libc::dlopen(path().as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if h.is_null() {
+            return Err(format!("Das RDP/VNC-Modul fehlt ({}).", dl_error()));
+        }
+        let sym = |name: &str| -> Result<*mut c_void, String> {
+            let n = CString::new(name).unwrap();
+            let f = unsafe { libc::dlsym(h, n.as_ptr()) };
+            if f.is_null() { Err(format!("Das RDP/VNC-Modul passt nicht zu dieser Version ({name} fehlt).")) } else { Ok(f) }
+        };
+        // SAFETY: Signaturen wie in remote/src/lib.rs
+        unsafe {
+            Ok(Api {
+                start: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_char) -> *mut c_void>(sym("vmr_start")?),
+                port: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void) -> u16>(sym("vmr_port")?),
+                disconnect: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void)>(sym("vmr_disconnect")?),
+                wait: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, u32) -> bool>(sym("vmr_wait")?),
+                free: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(sym("vmr_free")?),
+            })
+        }
+    }
+
+    pub fn api() -> Result<&'static Api, String> {
+        static API: std::sync::OnceLock<Result<Api, String>> = std::sync::OnceLock::new();
+        API.get_or_init(load).as_ref().map_err(|e| e.clone())
+    }
+
+    impl Api {
+        /// Startet die Sitzung (blockiert, bis der WebSocket bereitsteht)
+        pub fn start(&self, params: &str) -> Option<Session> {
+            let c = CString::new(params).ok()?;
+            let h = unsafe { (self.start)(c.as_ptr()) };
+            if h.is_null() { None } else { Some(Session(h as usize)) }
+        }
+        pub fn port(&self, s: Session) -> u16 { unsafe { (self.port)(s.0 as *const c_void) } }
+        pub fn disconnect(&self, s: Session) { unsafe { (self.disconnect)(s.0 as *const c_void) } }
+        pub fn wait(&self, s: Session, ms: u32) -> bool { unsafe { (self.wait)(s.0 as *const c_void, ms) } }
+        pub fn free(&self, s: Session) { unsafe { (self.free)(s.0 as *mut c_void) } }
+    }
+}
+
+/// iPadOS/Android: Sitzung in der Bibliothek. None = nicht gestartet (Fehler gemeldet).
+#[cfg(mobile)]
+async fn run_library(params: Value, token: &str, mut rx: mpsc::UnboundedReceiver<String>,
+                     events: &Channel<GuacEvent>) -> Option<String> {
+    let api = match lib_api::api() {
+        Ok(a) => a,
+        Err(message) => { let _ = events.send(GuacEvent::Error { message }); return None; }
+    };
+    let text = params.to_string();
+    let Ok(Some(sess)) = tauri::async_runtime::spawn_blocking(move || api.start(&text)).await else {
+        let _ = events.send(GuacEvent::Error { message: "Das RDP/VNC-Modul ist nicht gestartet.".into() });
+        return None;
+    };
+    let port = api.port(sess);
+    let reason = if port == 0 {
+        let _ = events.send(GuacEvent::Error { message: "Das RDP/VNC-Modul ist nicht gestartet.".into() });
+        String::new()
+    } else {
+        let _ = events.send(GuacEvent::Socket { url: format!("ws://127.0.0.1:{port}/?token={token}") });
+        let mut ended = tauri::async_runtime::spawn_blocking(move || while !api.wait(sess, 60_000) {});
+        loop {
+            tokio::select! {
+                _ = &mut ended => break "Die Verbindung wurde beendet.".to_string(),
+                m = rx.recv() => if m.is_none() {
+                    api.disconnect(sess);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), &mut ended).await;
+                    break "Getrennt.".into()
+                },
+            }
+        }
+    };
+    // erst freigeben, wenn die Sitzung wirklich beendet ist (sonst später, beim nächsten Warten)
+    api.disconnect(sess);
+    tauri::async_runtime::spawn_blocking(move || {
+        while !api.wait(sess, 60_000) {}
+        api.free(sess);
+    });
+    Some(reason)
 }
 
 #[cfg(test)]

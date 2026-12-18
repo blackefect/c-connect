@@ -1,5 +1,8 @@
 target/
-gen/
+# gen/android (und später gen/apple) gehören ins Repo, ihre Build-Ausgaben schließen die
+# .gitignore-Dateien darin aus; die Schemas erzeugt tauri-build bei jedem Bauen
+gen/schemas/
+gen/android/.kotlin/
 dist/
 packaging/flatpak/.flatpak-builder/
 packaging/flatpak/build/

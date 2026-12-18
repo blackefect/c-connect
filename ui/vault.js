@@ -137,7 +137,8 @@ function credMoveMenu(anchor, item, isFolder, done) {
 let vaultManager = null;   // offener Dialog (nur einer gleichzeitig)
 
 function storeName() {
-  return S.platform === 'windows' ? 'Windows-Anmeldeinformationen' : S.platform === 'macos' ? 'macOS-Schlüsselbund' : 'GNOME-Schlüsselbund';
+  return {windows: 'Windows-Anmeldeinformationen', macos: 'macOS-Schlüsselbund', ios: 'iPadOS-Schlüsselbund',
+          android: 'Android-Schlüsselspeicher'}[S.platform] || 'GNOME-Schlüsselbund';
 }
 
 async function openVaultManager() {
