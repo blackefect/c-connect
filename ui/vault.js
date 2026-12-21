@@ -3,7 +3,7 @@
 
 // ---------- Zugänge (Credentials) ----------
 // Dialog zum Anlegen/Bearbeiten eines Zugangs. Liefert den gespeicherten Zugang oder null.
-async function credentialDialog(cred, {folder} = {}) {
+async function credentialDialog(cred, {folder, bitwarden} = {}) {
   if (S.vault.backend === 'vault' && !S.vault.unlocked && !await unlockVault()) return null;
   const editing = !!cred;
   const c = editing ? Object.assign({}, cred) : {id: uid(), name: '', user: '', folder: credFolderById(folder) ? folder : undefined};
@@ -17,6 +17,32 @@ async function credentialDialog(cred, {folder} = {}) {
   const forget = h('input', {type: 'checkbox'});
   const forgetRow = row('Gespeichertes Passwort löschen', null, h('label', {class: 'switch'}, forget, h('span')));
   forgetRow.classList.add('hidden');
+  let ownsSession = false, previous;
+  function releaseSession() {
+    if (ownsSession) Bitwarden.call('lock').catch(() => {});
+    ownsSession = false;
+  }
+  const source = h('button', {onclick: () => {
+    if (bitwarden) { releaseSession(); choose(null); }
+    else Bitwarden.open(item => { ownsSession = true; choose(item); });
+  }});
+  function choose(item) {
+    bitwarden = item;
+    if (item) {
+      previous = [name.value, user.value, pw.value, forget.checked];
+      if (!name.value.trim()) name.value = item.name;
+      user.value = item.user || '';
+      pw.value = ''; forget.checked = false;
+    }
+    if (!item && previous) {
+      [name.value, user.value, pw.value, forget.checked] = previous;
+      previous = null;
+    }
+    pw.disabled = forget.disabled = !!item;
+    source.textContent = item ? 'Auswahl entfernen' : 'Login auswählen …';
+    pw.placeholder = item ? 'Aus Bitwarden · ' + item.name : editing ? 'Leer lassen = unverändert' : 'Passwort';
+  }
+  choose(bitwarden);
   const note = h('textarea', {rows: 2, value: c.note || '', placeholder: 'Notiz (optional, nicht verschlüsselt)'});
   const folderSel = h('select', {}, h('option', {value: ''}, 'Kein Ordner (oberste Ebene)'),
     ...credFolderTree().map(({folder: f, depth}) => h('option', {value: f.id}, '\u2003'.repeat(depth) + f.name)));
@@ -43,17 +69,21 @@ async function credentialDialog(cred, {folder} = {}) {
       row('Name', null, name), credFolders().length ? row('Ordner', null, folderSel) : null,
       row('Benutzer', null, user), row('Domäne', null, domain),
       row('Passwort', null, h('div', {style: {display: 'grid', gap: '6px', flex: 1}}, pw, h('label', {class: 'vm-check'}, show, 'Eingabe anzeigen'))),
+      Plugins.on('bitwarden') && !isMobile() ? row('Bitwarden', 'Speichern kopiert das Passwort in den lokalen Speicher für Zugangsdaten.', source) : null,
       forgetRow),
     group('SSH-Schlüssel (optional)', 'Wird für SSH/SFTP statt der Schlüsseleinstellung der Verbindung verwendet.', keyRow, keyBtns),
     group('Notiz', null, h('div', {class: 'row stack'}, note)));
   return new Promise(res => openModal({title: editing ? 'Zugang bearbeiten' : 'Neuer Zugang', cls: 'mid', body,
-    onClose: r => res(r || null),
+    onClose: r => { releaseSession(); res(r || null); },
     buttons: [{label: 'Abbrechen', value: null}, {label: 'Speichern', kind: 'suggested', default: true, action: async () => {
       const nm = name.value.trim();
       if (!nm) { name.classList.add('error'); toast('Bitte einen Namen eingeben'); return false; }
       Object.assign(c, {name: nm, folder: folderSel.value || undefined, user: user.value.trim(), domain: domain.value.trim() || undefined, note: note.value.trim() || undefined, hasKey: !!keyInfo.has || undefined});
       try {
-        if (forget.checked) await withUnlock(() => invoke('secret_clear', {id: sid}));
+        if (bitwarden) {
+          if (editing && !await confirmBox('Passwort ersetzen?', 'Das lokale Passwort für „' + nm + '“ wird durch eine Kopie aus „' + bitwarden.name + '“ ersetzt.', 'Ersetzen')) return false;
+          await withUnlock(() => Bitwarden.call('import', {...bitwarden, dest: c.id, name: nm}));
+        } else if (forget.checked) await withUnlock(() => invoke('secret_clear', {id: sid}));
         if (pw.value) await withUnlock(() => invoke('secret_set', {id: sid, label: `Zugang: ${nm}`, value: pw.value}));
       } catch (e) { alertBox('Speichern fehlgeschlagen', String(e)); return false; }
       S.data.credentials = S.data.credentials || [];

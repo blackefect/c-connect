@@ -18,6 +18,16 @@
 
 const PLUGINS = [
   {
+    id: 'bitwarden', name: 'Bitwarden', label: 'Bitwarden', icon: 'lock', color: '#175ddc', default: false,
+    summary: 'Persönliche Bitwarden-Logins verwalten und in C-Connect übernehmen.',
+    features: ['Tresor durchsuchen und synchronisieren', 'Logins anlegen, bearbeiten und in den Papierkorb verschieben',
+      'Passwort direkt in einen neuen oder bestehenden Zugang übernehmen'],
+    note: 'Benötigt die offizielle Bitwarden CLI auf dem Desktop. Übernommene Kopien bleiben beim Entfernen erhalten.',
+    run: () => Bitwarden.open(),
+    actions: () => [{label: 'Bitwarden öffnen', icon: 'lock', run: () => Bitwarden.open()}],
+    uninstall: () => Bitwarden.close(),
+  },
+  {
     id: 'vault', name: 'Passwortmanager', label: 'Passwörter', icon: 'key', color: '#e09b00', default: true,
     key: 'Strg+Umschalt+P', code: 'KeyP', keyText: 'Passworttresor öffnen',
     summary: 'Zugänge und gespeicherte Passwörter an einem Ort verwalten.',

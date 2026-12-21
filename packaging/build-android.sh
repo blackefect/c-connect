@@ -21,9 +21,11 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 UPLOAD=0
+UNSIGNED=0
 for a in "$@"; do
   case "$a" in
     --upload) UPLOAD=1 ;;
+    --unsigned) UNSIGNED=1 ;;
     *) echo "Unbekannte Option: $a (bekannt: --upload)" >&2; exit 1 ;;
   esac
 done
@@ -31,7 +33,12 @@ if [[ $UPLOAD == 1 && -z "${GITHUB_TOKEN:-}" && ! -s "$HOME/.config/github-token
   echo "--upload braucht einen GitHub-Token in ~/.config/github-token (oder GITHUB_TOKEN)." >&2; exit 1
 fi
 PROPS=${CC_ANDROID_KEYSTORE_PROPS:-$HOME/.config/verbindungsmanager-signing/android/keystore.properties}
-[[ -s "$PROPS" ]] || { echo "Signaturschlüssel fehlt: $PROPS" >&2; exit 1; }
+if [[ $UNSIGNED == 1 ]]; then
+  [[ $UPLOAD == 0 ]] || { echo "Keine unsignierte APK veröffentlichen." >&2; exit 1; }
+  export CC_ANDROID_KEYSTORE_PROPS="$ROOT/target/unsigned-no-keystore"
+else
+  [[ -s "$PROPS" ]] || { echo "Signaturschlüssel fehlt: $PROPS" >&2; exit 1; }
+fi
 
 if [[ -z "${JAVA_HOME:-}" ]]; then
   JAVA_HOME=$(/usr/libexec/java_home -v 17+ 2>/dev/null || true)
@@ -62,6 +69,11 @@ cp "remote/target/$TARGET/release/libvm_remote.so" "$JNI/"
 cargo tauri android build --apk --target aarch64 --ci
 
 APK=$(ls gen/android/app/build/outputs/apk/*/release/*.apk | head -1)
+if [[ $UNSIGNED == 1 ]]; then
+  [[ "$APK" == *-unsigned.apk ]] || { echo "Unsignierte APK erwartet" >&2; exit 1; }
+  cp -v "$APK" "$DIST/C-Connect_${VER}_android-arm64-unsigned.apk"
+  exit 0
+fi
 OUT="$DIST/C-Connect_${VER}_android-arm64.apk"
 cp -v "$APK" "$OUT"
 

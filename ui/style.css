@@ -1393,3 +1393,10 @@ body.mac:not(.side-hidden):not(.autohide) #wc-left { display: none; }
 :root.look-android .files .ftool { gap: 2px; padding: 4px 8px; }
 :root.look-android .files .ftool button.icon { min-width: 32px; padding: 4px; }
 :root.look-android .files .ftool svg.i { width: 18px; height: 18px; }
+
+/* Bitwarden */
+.bw-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.bw-tools input { flex: 1; min-width: 140px; }
+.bw-results { max-height: 48vh; overflow-y: auto; }
+.bw-results .row { flex-wrap: wrap; gap: 6px; }
+.bw-results .label { min-width: 100px; overflow-wrap: anywhere; }

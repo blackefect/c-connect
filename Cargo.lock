@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "c-connect"
-version = "2.12.1"
+version = "2.13.0"
 dependencies = [
  "aes-gcm",
  "android-native-keyring-store",

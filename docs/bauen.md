@@ -25,7 +25,7 @@ nach Änderungen neu bauen.
 | Linux | `packaging/build-linux.sh [deb rpm appimage arch flatpak]` | deb, rpm, AppImage, Arch, Flatpak |
 | Windows | `packaging/build-windows.sh` (unter Linux per Docker) oder `packaging/windows/ci-build.ps1` (unter Windows) | NSIS-Installer |
 | macOS | `packaging/build-macos.sh` (nur auf einem Mac) | `.dmg` für Apple Silicon |
-| Android | `packaging/build-android.sh [--upload]` (auf dem Mac, Android-SDK und -NDK) | signierte `.apk` für arm64 (Tablets) |
+| Android | `packaging/build-android.sh [--upload]` (auf dem Mac oder Linux, Android-SDK und -NDK) | signierte `.apk` für arm64 (Tablets) |
 
 Alle Skripte bauen `vm-remote` mit und legen es ins Paket (neben das Hauptprogramm, unter macOS
 nach `Contents/MacOS`). Unter Android ist `vm-remote` eine Bibliothek (`libvm_remote.so`), die das
@@ -120,3 +120,13 @@ Apple-Zertifikat mit Notarisierung.
 
 `THIRD-PARTY-NOTICES.md` nach Abhängigkeits-Updates neu erzeugen:
 `python3 packaging/third-party-notices.py`.
+
+### Android über GitHub Actions
+
+Bei Versions-Tags kompiliert der Workflow **Android** die arm64-APK mit
+`packaging/build-android.sh --unsigned`. Das Artefakt `android-unsigned` ist
+kein installierbares Release. Vor der Veröffentlichung den Commit und die
+SHA-256-Prüfsumme des Artefakts kontrollieren, die APK mit dem bisherigen
+Android-Keystore lokal über `apksigner sign` signieren, mit
+`apksigner verify --print-certs` prüfen und die signierte Datei mit
+`packaging/upload-github.sh <Version> <APK>` anhängen.

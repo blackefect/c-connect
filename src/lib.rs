@@ -2,6 +2,7 @@
 //! verwalten. Rust-Kern + Tauri-Oberfläche, läuft unter Linux, Windows und macOS
 //! sowie (als Bibliothek, Einstieg `run()`) unter iPadOS und Android.
 
+mod bitwarden;
 mod external;
 mod files;
 mod guac;
@@ -1356,7 +1357,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ssh_algorithms, #[cfg(target_os = "android")] mobile_sessions, #[cfg(desktop)] tab_detach, take_handoff, term_hold, term_attach, #[cfg(desktop)] web_move,
             load_state, ui_log, save_data, save_settings, custom_themes, theme_save, theme_delete, icon_url, icon_add,
-            open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
+            bitwarden::bitwarden, open_path, secret_has, secrets_present, secret_get, secret_set, secret_clear, vault_status, vault_unlock, vault_lock,
             vault_change_password, vault_entries, sync_set, sync_now, vault_export, vault_import, store_switch, export_config, export_json,
             import_file, answer, ssh_open, ssh_input, ssh_resize, ssh_close, sftp_open_shared, sftp_connect,
             sftp_list, sftp_mkdir, sftp_rename, sftp_delete, sftp_download, sftp_upload, sftp_preview,

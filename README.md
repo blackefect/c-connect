@@ -18,6 +18,7 @@ Verbindungsmanager für Admins: SSH mit SFTP, RDP und VNC im Tab, Web-Oberfläch
 - **Lokale Shell**, **TeamViewer** und **Schnellverbindung** ohne vorheriges Anlegen
 - **Passworttresor** (eigener, verschlüsselter Tresor oder System-Schlüsselbund), Zugänge mit
   Vererbung über Ordner
+- **[Bitwarden](docs/bitwarden.md)** als Desktop-Plugin für persönliche Logins und Passwortübernahme
 - **Synchronisation** zwischen Rechnern über eine Datei in Nextcloud, Dropbox, OneDrive oder Syncthing
 - **Mehrfacheingabe** in mehreren Terminal-Tabs zugleich, Suchfeld über Verbindungen, Tabs und Aktionen
 - **Plugins** nach Bedarf: Passwortmanager, Befehle, Befehlspalette (Suchfeld), IPAM

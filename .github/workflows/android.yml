@@ -1,0 +1,41 @@
+name: Android
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android · arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37" "build-tools;36.0.0" "ndk;29.0.14206865"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            remote -> remote/target
+      - name: Tauri CLI
+        run: cargo tauri --version || cargo install tauri-cli --version 2.13.0 --locked
+      - name: APK ohne privaten Signaturschlüssel bauen
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          packaging/build-android.sh --unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: dist/*-unsigned.apk
+          if-no-files-found: error
