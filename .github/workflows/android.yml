@@ -21,7 +21,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" "ndk;29.0.14206865"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -31,7 +31,11 @@ jobs:
             . -> target
             remote -> remote/target
       - name: Tauri CLI
-        run: cargo tauri --version || cargo install tauri-cli --version 2.13.0 --locked
+        run: |
+          curl -fsSL --retry 3 https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-unknown-linux-gnu.tgz -o "$RUNNER_TEMP/cli.tgz"
+          echo "b1c20ce3911604d27a61b7c7db67bf621e316c6e9d75f52c4b77d78c7069d42a  $RUNNER_TEMP/cli.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/cli.tgz" -C "$HOME/.cargo/bin" cargo-tauri
+          cargo tauri --version
       - name: APK ohne privaten Signaturschlüssel bauen
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
