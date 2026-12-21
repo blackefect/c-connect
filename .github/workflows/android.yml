@@ -2,6 +2,8 @@ name: Android
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/android.yml', 'packaging/build-android.sh', 'gen/android/**']
   workflow_dispatch:
 
 permissions:
@@ -18,8 +20,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-37" "build-tools;36.0.0" "ndk;29.0.14206865"
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" "ndk;29.0.14206865"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
